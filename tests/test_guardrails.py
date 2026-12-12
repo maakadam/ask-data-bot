@@ -122,14 +122,21 @@ def test_check_sql_allows_aggregates_on_the_view(sql, view):
             "MIN(p::text) FROM payments p GROUP BY d LIMIT 50",
             "p is a table",
         ),
+        # Also a whole row (p), but the aggregate rule (review F2) stops it first.
         (
             "SELECT p::text || (SELECT MIN('') FROM payments) AS p "
             "FROM payments p LIMIT 50",
-            "p is a table",
+            "Only aggregates",
         ),
         ("SELECT MIN(payments::text) FROM payments", "payments is a table"),
         ("SELECT MIN(t::text) FROM (SELECT method FROM payments) t", "t is a table"),
         ("SELECT SUM(amount) FROM payments", "Unknown column amount"),
+        # A row-level column glued to a subquery's aggregate (review F2).
+        (
+            "SELECT method || ' ' || amount_usd::text || "
+            "(SELECT MIN('') FROM payments) AS r FROM payments LIMIT 50",
+            "Only aggregates",
+        ),
         # Today in the database is not the analysis date.
         (
             "SELECT COUNT(*) FROM payments "

@@ -56,6 +56,18 @@ def is_group_key(projection: exp.Expression, position: int, keys: list) -> bool:
     return False
 
 
+def has_own_aggregate(projection: exp.Expression, query: exp.Select) -> bool:
+    """Say whether a selected column holds an aggregate of the query itself.
+
+    An aggregate inside a subquery doesn't count: glued to a row-level value
+    (``country || (SELECT MIN('') FROM users)``) it would let single rows out.
+    """
+    return any(
+        function.find_ancestor(exp.Select) is query
+        for function in projection.find_all(exp.AggFunc)
+    )
+
+
 def check_sql(
     sql: str, table_names: set[str], id_columns: set[str], columns: set[str]
 ) -> None:
@@ -115,7 +127,9 @@ def check_sql(
 
     keys = query.args["group"].expressions if query.args.get("group") else []
     for position, projection in enumerate(query.expressions, start=1):
-        if projection.find(exp.AggFunc) or is_group_key(projection, position, keys):
+        if has_own_aggregate(projection, query) or is_group_key(
+            projection, position, keys
+        ):
             continue
         raise GuardrailError(
             "Only aggregates may be returned: every selected column must be an "
