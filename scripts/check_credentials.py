@@ -28,6 +28,7 @@ SECRET_NAMES = [
     "DB_HOST",
     "SLACK_BOT_TOKEN",
     "SLACK_APP_TOKEN",
+    "SLACK_SIGNING_SECRET",
 ]
 SHAPES = {
     # Any OpenAI-style key: sk-..., sk-proj-..., sk-svcacct-...
