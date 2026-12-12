@@ -71,8 +71,8 @@ def check_sql(
         The ID columns, which the query may only use inside ``COUNT``.
     columns : set of str
         The view's columns, in lower case. Any other name (except an alias
-        the query defines) is blocked, such as a table alias used as a whole
-        row (``u::text``).
+        the query defines) is blocked. A table's name or alias used as a
+        column (a whole row, ``u::text``) is always blocked.
 
     Raises
     ------
@@ -125,8 +125,18 @@ def check_sql(
     for star in query.find_all(exp.Star):
         if not star.find_ancestor(exp.Count):
             raise GuardrailError("Don't select *: name the columns to aggregate.")
+    # A table's name or alias used as a column is the whole row (``p::text``),
+    # IDs and all. Checked first, so a select alias can't hide it.
+    row_names = set()
+    for table in query.find_all(exp.Table, exp.Subquery):
+        row_names |= {table.name.lower(), table.alias.lower()} - {""}
     known = columns | {alias.alias.lower() for alias in query.find_all(exp.Alias)}
     for column in query.find_all(exp.Column):
+        if column.name.lower() in row_names:
+            raise GuardrailError(
+                f"{column.name} is a table, not a column: name the columns to "
+                "aggregate."
+            )
         if column.name.lower() not in known:
             raise GuardrailError(
                 f"Unknown column {column.name}: use only the columns of the "

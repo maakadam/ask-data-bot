@@ -114,8 +114,21 @@ def test_check_sql_allows_aggregates_on_the_view(sql, view):
         ("SELECT STRING_AGG(p::text, ',') FROM payments p", "COUNT, SUM, AVG"),
         (
             "SELECT payment_date, MIN(p::text) FROM payments p GROUP BY payment_date",
-            "Unknown column p",
+            "p is a table",
         ),
+        # The same, with a select alias named like the table alias (review F1).
+        (
+            "SELECT DATE_TRUNC('day', payment_date) AS d, COUNT(*) AS p, "
+            "MIN(p::text) FROM payments p GROUP BY d LIMIT 50",
+            "p is a table",
+        ),
+        (
+            "SELECT p::text || (SELECT MIN('') FROM payments) AS p "
+            "FROM payments p LIMIT 50",
+            "p is a table",
+        ),
+        ("SELECT MIN(payments::text) FROM payments", "payments is a table"),
+        ("SELECT MIN(t::text) FROM (SELECT method FROM payments) t", "t is a table"),
         ("SELECT SUM(amount) FROM payments", "Unknown column amount"),
         # Today in the database is not the analysis date.
         (
