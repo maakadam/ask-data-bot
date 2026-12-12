@@ -12,6 +12,7 @@ This file and PROJECT_CONTEXT.md are the only sources for the design.
 
 ## Docs
 - **The design lives in this repo only: PROJECT_CONTEXT.md and this file.** The earlier design notes outside the repo have drifted from the build (for example "answer ID"), so they are no longer referenced.
+- **The v2 diagram is a snapshot in `docs/`, as a PNG only.** It shows the full design; PROJECT_CONTEXT.md says what v1 builds. If the design changes, redraw it and replace the PNG.
 
 ## Python
 - **Python 3.11 only.** LangGraph 1.x and langchain-openai 1.x need 3.11 or newer, and PandasAI v3 stops at 3.11.

@@ -57,6 +57,8 @@ v1 is done when, from the questions in [tests/test-questions.md](tests/test-ques
 
 ## Architecture summary
 
+Diagram: [docs/slackbot-system-design-v2.png](docs/slackbot-system-design-v2.png). It shows the full design.
+
 | # | Subsystem | Components | Package | In v1 |
 |---|---|---|---|---|
 | 1 | Intake | Input parser, guardrails | `ask_data_bot/intake` | Yes |
