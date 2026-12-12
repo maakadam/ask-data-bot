@@ -3,6 +3,8 @@
 Offline: no Slack, LLM or database calls. All IDs are made up.
 """
 
+from types import SimpleNamespace
+
 from slack_sdk.errors import SlackApiError
 
 from ask_data_bot.output.formatter import format_working
@@ -11,16 +13,26 @@ from tests.test_graph import CHANNEL, USER, build, make_event
 
 
 class FakeClient:
-    """Records every post instead of sending it to Slack."""
+    """Records every post instead of sending it to Slack.
 
-    def __init__(self, fail=False):
+    ``errors`` are raised one per post, in order, before posting works again.
+    """
+
+    def __init__(self, errors=()):
         self.posts = []
-        self.fail = fail
+        self.errors = list(errors)
 
     def chat_postMessage(self, channel, thread_ts, text):
-        if self.fail:
-            raise SlackApiError("post failed", {"ok": False, "error": "not_in_channel"})
+        if self.errors:
+            raise self.errors.pop(0)
         self.posts.append({"channel": channel, "thread_ts": thread_ts, "text": text})
+
+
+def slack_api_error(code):
+    """Return a SlackApiError like the Slack client raises, with an error code."""
+    return SlackApiError(
+        "post failed", SimpleNamespace(data={"ok": False, "error": code})
+    )
 
 
 class BrokenGraph:
@@ -84,12 +96,35 @@ def test_other_channel_gets_no_posts():
     assert client.posts == []
 
 
-def test_failed_post_does_not_raise(caplog):
-    """A Slack error is logged under the question ID, not raised."""
-    client = FakeClient(fail=True)
+def test_failed_posts_do_not_raise(caplog):
+    """Slack errors on both posts are logged under the question ID, not raised."""
+    client = FakeClient(errors=[slack_api_error("not_in_channel")] * 2)
     with caplog.at_level("INFO", logger="ask_data_bot"):
         handle_mention(build(), make_event("<@U000BOT> what was revenue?"), client)
-    assert "step=slack decision=post_failed error=not_in_channel" in caplog.text
+    assert client.posts == []
+    assert "decision=post_failed kind=working error=not_in_channel" in caplog.text
+    assert "decision=post_failed kind=reply error=not_in_channel" in caplog.text
+
+
+def test_network_error_on_working_post_still_answers(caplog):
+    """A timeout on "working on it" doesn't stop the run: the answer still comes."""
+    client = FakeClient(errors=[TimeoutError()])
+    with caplog.at_level("INFO", logger="ask_data_bot"):
+        handle_mention(build(), make_event("<@U000BOT> what was revenue?"), client)
+    assert len(client.posts) == 1
+    assert "Revenue: $1,234.00" in client.posts[0]["text"]
+    assert "decision=post_failed kind=working error=TimeoutError" in caplog.text
+    assert "step=engine decision=ok" in caplog.text
+
+
+def test_posts_are_logged(caplog):
+    """Each post that reaches Slack is logged, so the trace ends at the reply."""
+    with caplog.at_level("INFO", logger="ask_data_bot"):
+        handle_mention(
+            build(), make_event("<@U000BOT> what was revenue?"), FakeClient()
+        )
+    assert "step=slack decision=posted kind=working" in caplog.text
+    assert "step=slack decision=posted kind=reply" in caplog.text
 
 
 def test_graph_error_after_intake_gets_couldnt_answer():

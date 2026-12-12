@@ -33,8 +33,10 @@ def parse_allowlist(value: str | None) -> set[str]:
     return {item.strip() for item in value.split(",") if item.strip()}
 
 
-def post_in_thread(client, question_id: str, channel: str, thread_ts: str, text):
-    """Post a reply in the thread. A failed post is logged, not raised.
+def post_in_thread(
+    client, question_id: str, channel: str, thread_ts: str, text: str, kind: str
+) -> None:
+    """Post a reply in the thread and log it. A failed post never raises.
 
     Parameters
     ----------
@@ -48,11 +50,19 @@ def post_in_thread(client, question_id: str, channel: str, thread_ts: str, text)
         The thread to reply in.
     text : str
         The reply.
+    kind : str
+        What is posted, for the log: ``"working"`` or ``"reply"``.
     """
     try:
         client.chat_postMessage(channel=channel, thread_ts=thread_ts, text=text)
-    except SlackApiError as error:
-        log_step(question_id, "slack", "post_failed", error=error.response["error"])
+    except Exception as error:  # Network errors too: posting must not stop the run.
+        reason = type(error).__name__
+        # Slack's own error code (for example not_in_channel) says more, if present.
+        if isinstance(error, SlackApiError) and isinstance(error.response.data, dict):
+            reason = error.response.data.get("error", reason)
+        log_step(question_id, "slack", "post_failed", kind=kind, error=reason)
+        return
+    log_step(question_id, "slack", "posted", kind=kind)
 
 
 def handle_mention(graph, event: dict, client) -> None:
@@ -86,6 +96,7 @@ def handle_mention(graph, event: dict, client) -> None:
                             intake["channel_id"],
                             intake["thread_ts"],
                             format_working(),
+                            "working",
                         )
                 if "reply" in values:
                     reply = values["reply"]
@@ -102,6 +113,7 @@ def handle_mention(graph, event: dict, client) -> None:
             intake["channel_id"],
             intake["thread_ts"],
             reply,
+            "reply",
         )
 
 
