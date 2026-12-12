@@ -32,7 +32,8 @@ PROJECT_CONTEXT.md and docs/DECISIONS.md are the only sources for the design. Do
 - Commit, push and open PRs only when asked.
 - One branch and one PR per piece of work, with a prefix: repo/, feature/, fix/, docs/ or refactor/.
 - Never push to main. Never force-push.
-- Before every push: rebase onto origin/main, run the tests, run `poetry run python scripts/check_credentials.py` and check the diff for personal data.
+- Before every push: rebase onto origin/main, run the tests, run `poetry check --lock`, run `poetry run python scripts/check_credentials.py` and check the diff for personal data.
+- Before pushing a PR that changes `ask_data_bot/`, `tests/` or `scripts/`: run an independent review of the branch (a fresh reviewer, given the PR's item in docs/BACKLOG.md and PROJECT_CONTEXT.md). Check each finding against the current files, fix the confirmed ones, and list the rest with the reason in the PR description.
 - Never merge a PR: I review and merge it, with a merge commit (not squash). After the merge, delete the branch locally and on origin.
 - Before deleting a branch, check that its PR shows as merged and its commits are on origin/main.
 - In PowerShell, pass commit messages and PR bodies through a file (`git commit -F`, `gh pr create --body-file`).

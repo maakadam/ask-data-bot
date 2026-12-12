@@ -16,6 +16,11 @@ This file and PROJECT_CONTEXT.md are the only sources for the design.
   Considered and dropped: GitHub issues (outside the repo, so a review of the local branch can't see them) and the local handover (not committed).
 - **The v2 diagram is a snapshot in `docs/`, as a PNG only.** It shows the full design; PROJECT_CONTEXT.md says what v1 builds. If the design changes, redraw it and replace the PNG.
 
+## Review
+- **An independent review runs before the push, on PRs that change `ask_data_bot/`, `tests/` or `scripts/`.** Confirmed findings are fixed before the human review; the rest are listed with the reason in the PR. The reviewer gets the backlog item and PROJECT_CONTEXT.md, so it checks intent and scope, not just the diff.
+- **The review skips `poetry.lock` (`-diff` in `.gitattributes`); `poetry check --lock` runs before every push instead.** The PR #4 review spent 68% of its 2,460 diff lines on the lock file, which is generated and can't be checked by reading. `poetry check --lock` confirms it matches `pyproject.toml`.
+- **Docs-only PRs skip the review.** No code runs from them; the human review covers the wording.
+
 ## Python
 - **Python 3.11 only.** LangGraph 1.x and langchain-openai 1.x need 3.11 or newer, and PandasAI v3 stops at 3.11.
   Considered and dropped: keeping 3.10 with LangGraph 0.6 (two major versions behind, and it resolved to a langchain-core dev pre-release).
