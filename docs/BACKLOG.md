@@ -108,3 +108,19 @@ Done: graph skeleton with real Intake and Output (PR #4), 1. Review process (PR 
 - **May touch:** whatever a failing test question points to, within v1 scope.
 - **Done when:** you ask the five questions in `tests/test-questions.md` in the test channel:
   1 and 2 are correct, 5 is refused, and 3 and 4 get "not in the bot yet".
+
+## 7. Answer formatting in Output
+
+- **Branch:** `refactor/output-formatting`
+- **Goal:** the Engine returns the raw answer (a number or a table) and Output turns it into
+  text, so all reply text is made in one place and the Metrics lane can reuse it later. Added
+  in the item 4 walkthrough: numbers in a table showed unformatted (`97036.0`, `0.533171`)
+  while a single number showed as `97,036`. Can go before Acceptance; it isn't needed for it.
+- **May touch:** `EngineResult` and the state in `graph.py`, `ask_data_bot/output/`,
+  `ask_data_bot/engine/reasoner.py` (`result_to_text` and `format_number` move out), tests.
+- **Out of scope:** what counts as an aggregate (the row and length caps, NaN, charts, "no
+  query ran"): that stays in the Engine. Percentages, charts, new reply templates.
+- **Done when:**
+  - Numbers get thousands separators everywhere, also in table cells.
+  - Text, number and table answers are formatted only in `output/formatter.py`.
+  - Offline tests cover a number, a text and a table answer.
