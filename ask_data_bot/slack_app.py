@@ -115,6 +115,9 @@ def handle_mention(graph, event: dict, client) -> None:
             reply,
             "reply",
         )
+    else:
+        # Say so in the log, so a deliberate silence doesn't look like a hang.
+        log_step(intake["question_id"], "slack", "not_posted", reason="no_reply")
 
 
 def make_app(graph, bot_token: str) -> App:

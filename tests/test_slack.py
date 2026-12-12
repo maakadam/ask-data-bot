@@ -88,12 +88,14 @@ def test_blocked_user_gets_only_the_blocked_reply():
     assert "don't have access" in client.posts[0]["text"]
 
 
-def test_other_channel_gets_no_posts():
-    """Outside the allowed channels the bot posts nothing at all."""
+def test_other_channel_gets_no_posts(caplog):
+    """Outside the allowed channels the bot posts nothing, and logs that it didn't."""
     client = FakeClient()
     event = make_event("<@U000BOT> what was revenue?", channel="C000OTHER")
-    handle_mention(build(), event, client)
+    with caplog.at_level("INFO", logger="ask_data_bot"):
+        handle_mention(build(), event, client)
     assert client.posts == []
+    assert "step=slack decision=not_posted reason=no_reply" in caplog.text
 
 
 def test_failed_posts_do_not_raise(caplog):
