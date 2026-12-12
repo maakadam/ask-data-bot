@@ -1,0 +1,31 @@
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+.env
+.ruff_cache/
+.pytest_cache/
+
+# Secrets: any .env variant, but keep the template
+.env.*
+!.env.example
+
+# Data: AGENTS.md says never commit datasets or query results.
+# datasets/ is where PandasAI keeps its schema files, which can hold the DB password.
+data/
+datasets/
+*.csv
+*.parquet
+*.xlsx
+
+# Bot output: logs can hold real questions and results
+logs/
+*.log
+
+# PandasAI writes charts and cache files here when it runs
+exports/
+cache/
+
+# Local tool settings
+.claude/settings.local.json
+.vscode/

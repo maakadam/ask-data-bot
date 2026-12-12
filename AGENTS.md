@@ -1,0 +1,37 @@
+# AGENTS.md
+
+Read PROJECT_CONTEXT.md first. It covers scope, architecture and what is not in v1.
+
+## Working rules
+- Propose a plan in numbered steps, with the why for each. Wait for my OK before editing code.
+- Keep changes minimal and the code basic: nothing clever that I couldn't explain.
+- If a task falls outside the v1 scope in PROJECT_CONTEXT.md, ask first.
+- Log every assumption not covered by the prompt or docs in docs/build-assumptions.md, one line each.
+
+## Code
+- Python 3.10–3.11, PEP 8, Ruff, NumPy-style docstrings.
+- Manage dependencies with Poetry. Confirm before adding one.
+- PandasAI is v3. Check the v3 docs: most examples online are v2, with a different API.
+
+## Data and safety
+- Don't break the guardrails or design rules in PROJECT_CONTEXT.md. If a task needs to, ask first.
+- Connect to the database only with the read-only role. Never write code that changes data.
+- No personal data in test fixtures, logs or commits. Use aggregates or made-up data.
+- Never commit datasets, query results or large data files. Delete temporary files.
+- Keep secrets and tokens in env vars only (see .env.example). Never read or print .env.
+- Slack: use only the test channel.
+
+## Tests
+- After changes, run `poetry run pytest -q` and `poetry run ruff check .` and share the results.
+- Keep the tests offline: no Slack, LLM or database calls.
+- Keep a smoke test of the whole flow with a fake Slack event and no LLM.
+- Don't run the live acceptance test. I ask the five questions in tests/test-questions.md in the Slack test channel and paste the replies.
+
+## Git
+- Commit, push and open PRs only when asked.
+- One branch and one PR per piece of work, with a prefix: repo/, feature/, fix/, docs/ or refactor/.
+- Never push to main. Never force-push.
+- Before every push: rebase onto origin/main, run the tests, run `poetry run python scripts/check_credentials.py` and check the diff for personal data.
+- Never merge a PR: I review and merge it, with a merge commit (not squash). After the merge, delete the branch locally and on origin.
+- In PowerShell, pass commit messages and PR bodies through a file (`git commit -F`, `gh pr create --body-file`).
+- Record design decisions in docs/DECISIONS.md, in the same PR as the change. For the design's reasons, see ../slackbot-design/DECISIONS.md.
