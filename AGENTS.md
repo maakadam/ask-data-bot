@@ -9,7 +9,7 @@ Read PROJECT_CONTEXT.md first. It covers scope, architecture and what is not in 
 - Log every assumption not covered by the prompt or docs in docs/build-assumptions.md, one line each.
 
 ## Code
-- Python 3.10–3.11, PEP 8, Ruff, NumPy-style docstrings.
+- Python 3.11, PEP 8, Ruff, NumPy-style docstrings.
 - Manage dependencies with Poetry. Confirm before adding one.
 - PandasAI is v3. Check the v3 docs: most examples online are v2, with a different API.
 
