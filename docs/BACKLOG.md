@@ -124,5 +124,7 @@ Done: graph skeleton with real Intake and Output (PR #4), 1. Review process (PR 
 - **Done when:**
   - Numbers get thousands separators everywhere, also in table cells.
   - A single number keeps its label from the query, for example `revenue_usd: 97,036`.
+  - A small number isn't rounded to `0`: 0.00004 shows as such, not as `0` or `-0` (item 4
+    review, F8).
   - Text, number and table answers are formatted only in `output/formatter.py`.
   - Offline tests cover a number, a text and a table answer.
