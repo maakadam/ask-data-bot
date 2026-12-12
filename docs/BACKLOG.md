@@ -1,0 +1,80 @@
+# MVP backlog
+
+The planned PRs from here to v1, in order. Each item gives a reviewer a scope to compare a PR
+against: the goal, what the PR may touch, what it must not do, and when it's done.
+PROJECT_CONTEXT.md is the design; this file is the build order.
+
+How it's used:
+
+- A PR description names its item ("Backlog: 2. Slack Bolt").
+- The independent review gets the item and PROJECT_CONTEXT.md along with the branch, and checks
+  the changed files against them, not just the diff.
+- If a PR needs to go past its item, update the item in the same PR and say why.
+- When the PR is merged, mark the item done here in the next PR.
+
+Done: graph skeleton with real Intake and Output (PR #4).
+
+## 1. Review process
+
+- **Branch:** `repo/review-process`
+- **Goal:** reviews check a PR against its backlog item, and skip the lock file.
+- **May touch:** `.gitattributes`, AGENTS.md (Git section), docs/DECISIONS.md.
+- **Out of scope:** code, tests, dependencies, a custom review skill.
+- **Done when:**
+  - `poetry.lock` shows as one line in `git diff --stat`.
+  - AGENTS.md says: before pushing a PR that changes `ask_data_bot/`, `tests/` or `scripts/`,
+    run an independent review of the branch with its backlog item and PROJECT_CONTEXT.md,
+    check each finding, fix the confirmed ones and list the rest with the reason in the PR.
+  - `poetry check --lock` is part of "Before every push".
+
+## 2. Slack Bolt
+
+- **Branch:** `feature/slack-bolt`
+- **Goal:** a mention in the test channel reaches the graph and gets a reply in the thread.
+- **May touch:** `ask_data_bot/main.py`, a new Slack module, `.env.example`, `pyproject.toml`
+  and `poetry.lock` (slack-bolt, after a confirm), tests.
+- **Out of scope:** real Triage and Engine (the fakes stay), thread context, HTTP mode.
+- **Done when:**
+  - Socket Mode with tokens from env vars; the allowed channels and users come from env vars.
+  - The mention is acked at once, and "working on it…" is posted only after Intake lets the
+    question through (outside the allowed channels the bot posts nothing).
+  - The final reply goes in the same thread.
+  - Offline tests with a fake Slack client; the smoke test still passes.
+  - You check by hand in the test channel that a mention gets the fake reply.
+
+## 3. Triage
+
+- **Branch:** `feature/triage`
+- **Goal:** the real Router decides answer or refuse from a knowledge index.
+- **May touch:** `ask_data_bot/triage/`, `main.py` (to pass the real `triage_fn`),
+  `pyproject.toml` and `poetry.lock` (langchain-openai, after a confirm), tests.
+- **Out of scope:** ask back, confirm, thread context, the verified tag doing anything.
+- **Done when:**
+  - The index lists payments and users as answerable, sessions and trials as "not in the bot
+    yet", and anything else as "we don't have that data".
+  - The Router returns a `TriageDecision` that `graph.py` already accepts; a bad LLM reply
+    ends in the couldn't-answer reply (existing safety net).
+  - Offline tests with a fake LLM cover the three outcomes.
+
+## 4. Engine
+
+- **Branch:** `feature/engine`
+- **Goal:** PandasAI v3 answers on the one view Triage picked, read-only.
+- **May touch:** `ask_data_bot/engine/`, `main.py` (to pass the real `engine_fn`),
+  `pyproject.toml` and `poetry.lock` (pandasai 3, pandasai-litellm, pandasai-sql[postgres],
+  after a confirm), tests.
+- **Out of scope:** joins, the confirm step, the verified lane, views other than payments
+  and users.
+- **Done when:**
+  - Connects only with the read-only role from env vars.
+  - Guardrails: one semantic layer view, SELECT only, aggregates only (no personal data).
+  - Returns an `EngineResult` with the result, the query and the assumptions.
+  - Offline tests with a fake PandasAI; no database or LLM calls.
+
+## 5. Acceptance
+
+- **Branch:** `fix/...` per problem found.
+- **Goal:** v1 is done (see "When v1 is done" in PROJECT_CONTEXT.md).
+- **May touch:** whatever a failing test question points to, within v1 scope.
+- **Done when:** you ask the five questions in `tests/test-questions.md` in the test channel:
+  1 and 2 are correct, 5 is refused, and 3 and 4 get "not in the bot yet".

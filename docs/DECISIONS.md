@@ -12,6 +12,8 @@ This file and PROJECT_CONTEXT.md are the only sources for the design.
 
 ## Docs
 - **The design lives in this repo only: PROJECT_CONTEXT.md and this file.** The earlier design notes outside the repo have drifted from the build (for example "answer ID"), so they are no longer referenced.
+- **The build order lives in docs/BACKLOG.md: one item per PR, each with its goal, what it may touch, what's out of scope and when it's done.** A review of the diff alone can't tell whether a PR did what was planned. With the item, the reviewer checks the changed files against the intent, and scope creep shows up as a change outside "may touch".
+  Considered and dropped: GitHub issues (outside the repo, so a review of the local branch can't see them) and the local handover (not committed).
 - **The v2 diagram is a snapshot in `docs/`, as a PNG only.** It shows the full design; PROJECT_CONTEXT.md says what v1 builds. If the design changes, redraw it and replace the PNG.
 
 ## Python
