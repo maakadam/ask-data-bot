@@ -21,6 +21,8 @@ REFUSAL_REPLIES = {
 
 COULDNT_ANSWER = "🔍 I couldn't answer this. Try rephrasing, or ask in #analytics."
 
+WORKING_ON_IT = "Working on it…"
+
 
 def escape_slack(text: str) -> str:
     """Escape the characters Slack reads as links and mentions.
@@ -56,6 +58,17 @@ def format_blocked(reason: str) -> str | None:
         posts nothing there.
     """
     return BLOCKED_REPLIES.get(reason)
+
+
+def format_working() -> str:
+    """Return the early reply posted once Intake lets a question through.
+
+    Returns
+    -------
+    str
+        The reply.
+    """
+    return WORKING_ON_IT
 
 
 def format_refusal(route: str, suggestion: str = "") -> str:
