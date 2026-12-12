@@ -69,6 +69,8 @@ def test_check_sql_allows_aggregates_on_the_view(sql, view):
         "SELECT DATE_TRUNC('week', signup_date) AS week, COUNT(*) FROM users GROUP BY 1",
         "SELECT EXTRACT(DOW FROM signup_date) AS dow, COUNT(*) FROM users GROUP BY dow",
         "SELECT country, MIN(signup_date), MAX(signup_date) FROM users GROUP BY country",
+        # An alias in another case is the same name in Postgres (review F9).
+        "SELECT country AS Region, COUNT(*) FROM users GROUP BY region",
     ],
 )
 def test_check_sql_allows_timestamps_by_day_or_coarser(sql):
@@ -177,6 +179,13 @@ def test_check_sql_blocks_exact_timestamps(sql):
             "SELECT COUNT(*) FROM payments WHERE payment_date >= NOW() - INTERVAL '1 day'",
             "CURRENT_DATE",
         ),
+        # Postgres' date words (review F7).
+        (
+            "SELECT COUNT(*) FROM payments "
+            "WHERE payment_date >= 'today'::date - INTERVAL '30 days'",
+            "CURRENT_DATE",
+        ),
+        ("SELECT COUNT(*) FROM payments WHERE payment_date < ' Now '", "CURRENT_DATE"),
     ],
 )
 def test_check_sql_blocks_unsafe_queries(sql, rule):

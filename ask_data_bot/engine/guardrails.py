@@ -13,8 +13,10 @@ from sqlglot import exp
 # glue single rows together into one cell.
 ALLOWED_AGGREGATES = (exp.Count, exp.Sum, exp.Avg, exp.Min, exp.Max)
 
-# Today's date in the database is not the analysis date of the data.
+# Today's date in the database is not the analysis date of the data. Postgres
+# also reads these strings as dates relative to today ('today'::date).
 CURRENT_TIME_FUNCTIONS = (exp.CurrentDate, exp.CurrentTimestamp, exp.CurrentTime)
+CURRENT_TIME_WORDS = {"now", "today", "tomorrow", "yesterday"}
 
 # A timestamp may be selected or grouped by day or coarser. Finer than that
 # (the exact time, a SECOND or EPOCH), each group can be a single row.
@@ -55,7 +57,9 @@ def is_group_key(projection: exp.Expression, position: int, keys: list) -> bool:
             and key.this == str(position)
         ):
             return True
-        if isinstance(key, exp.Column) and key.name == projection.alias:
+        # Postgres folds unquoted names to lower case: AS Region is region.
+        alias = projection.alias.lower()
+        if isinstance(key, exp.Column) and alias and key.name.lower() == alias:
             return True
         if key == projection.unalias():
             return True
@@ -144,10 +148,15 @@ def check_sql(
             raise GuardrailError(
                 "Use only the aggregates COUNT, SUM, AVG, MIN and MAX."
             )
-    if query.find(*CURRENT_TIME_FUNCTIONS):
+    words = {
+        literal.this.strip().lower()
+        for literal in query.find_all(exp.Literal)
+        if literal.is_string
+    }
+    if query.find(*CURRENT_TIME_FUNCTIONS) or words & CURRENT_TIME_WORDS:
         raise GuardrailError(
-            "Don't use CURRENT_DATE or NOW(): use the analysis date given with "
-            "the question."
+            "Don't use CURRENT_DATE, NOW() or 'today': use the analysis date "
+            "given with the question."
         )
 
     for table in query.find_all(exp.Table):
