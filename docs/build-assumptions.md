@@ -10,3 +10,4 @@ One line each: assumptions not covered by the prompt or docs.
 - Triage refusals carry an optional `suggestion` (what to offer instead, as in Q5), added after the fixed refusal text.
 - Log lines hold the step, decision and short fields only, not the question text or results; inputs and outputs are added with the real Triage and Engine.
 - The thread to reply in is the message's `thread_ts`, or its `ts` if it starts a new thread.
+- The allowed channels and users come from env vars (backlog item 2); their names are chosen in that PR and added to `.env.example`.
