@@ -148,6 +148,30 @@ def test_guarded_agent_runs_and_records_an_allowed_query(local_agent):
     assert agent.queries == [sql]
 
 
+def test_guarded_agent_runs_checked_code(local_agent):
+    agent, name = local_agent
+    code = (
+        f"df = execute_sql_query('SELECT SUM(amount_usd) AS total FROM {name}')\n"
+        "result = {'type': 'number', 'value': float(df['total'].iloc[0])}"
+    )
+
+    result = agent.execute_code(code)
+
+    assert result == {"type": "number", "value": 122.0}
+    assert len(agent.queries) == 1
+
+
+def test_guarded_agent_blocks_code_before_it_runs(local_agent, tmp_path):
+    agent, _ = local_agent
+    marker = tmp_path / "ran.txt"
+    code = f"import os\nopen({str(marker)!r}, 'w').write('ran')"
+
+    with pytest.raises(GuardrailError, match="import os"):
+        agent.execute_code(code)
+
+    assert not marker.exists()
+
+
 def test_guarded_agent_blocks_a_query_before_it_runs(local_agent):
     agent, name = local_agent
 
@@ -248,6 +272,28 @@ def test_engine_returns_not_ok_when_no_query_ran():
 
     assert outcome["ok"] is False
     assert outcome["query"] == ""
+
+
+@pytest.mark.parametrize(
+    "response, queries",
+    [
+        # In the answer.
+        (StringResponse("It is made-up-slack-secret"), ("SELECT 1 FROM payments",)),
+        # In the query, through a SQL string.
+        (
+            NumberResponse(0),
+            ("SELECT COUNT(*) FROM payments WHERE method = 'made-up-slack-secret'",),
+        ),
+    ],
+)
+def test_engine_never_posts_a_secret(monkeypatch, response, queries):
+    monkeypatch.setenv("SLACK_BOT_TOKEN", "made-up-slack-secret")
+    engine, _, _ = make_fake_engine(response, queries)
+
+    outcome = engine("How many payments?", "public.payments")
+
+    assert outcome["ok"] is False
+    assert outcome["result"] == "" and outcome["query"] == ""
 
 
 def test_engine_raises_for_a_view_outside_v1():

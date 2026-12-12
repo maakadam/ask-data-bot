@@ -33,6 +33,8 @@ One line each: assumptions not covered by the prompt or docs.
 - The schema files drop the note on 235 paid subscriptions with no payments: it is about public.subscriptions, and a count on payments alone never includes them.
 - The analysis date comes from the view in play (its event-date column), not from both views: v1 has one view per question. Both end on 2026-09-24.
 - The analysis-date assumption ("The data runs to …") is added to every Engine answer, even when the question names a fixed month.
+- The secrets searched for in an answer are `OPENAI_API_KEY`, the three Slack values, `DB_PASS`, `DB_USER` and `DB_HOST`; values under 8 characters are skipped, since they could match an ordinary word. No list was given.
+- The generated code may import pandas, numpy, datetime and math: enough for the pandas steps after a query. No list was given; widen it if a test question needs another module.
 - `sqlglot` is imported directly by the guardrails without being listed in `pyproject.toml`: pandasai depends on it and pins its version.
 - PandasAI creates an empty `exports/charts/` folder when an agent starts; it is in `.gitignore`.
 - `V1_NOTES` starts with one note (churn, renewals and plans need `public.subscriptions`), from the first manual test; more are added only when a test question shows a trap.

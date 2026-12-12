@@ -1,0 +1,72 @@
+"""Tests for the checks on PandasAI's generated code and its answer.
+
+Offline. Nothing here is run: the code is only read. The secrets are made up.
+"""
+
+import pytest
+
+from ask_data_bot.engine.code_check import check_code, contains_secret
+from ask_data_bot.engine.guardrails import GuardrailError
+
+# What PandasAI usually writes: a query, then a little pandas.
+TYPICAL_CODE = '''
+import pandas as pd
+import numpy as np
+from datetime import datetime, timedelta
+
+sql_query = """
+SELECT method, SUM(amount_usd) AS revenue_usd FROM payments GROUP BY method
+"""
+df = execute_sql_query(sql_query)
+df = df.sort_values("revenue_usd", ascending=False).reset_index(drop=True)
+df["month"] = pd.to_datetime("2026-08-01")
+total = float(np.round(df["revenue_usd"].sum(), 2))
+text = df.to_string(index=False)
+result = {"type": "dataframe", "value": df}
+'''
+
+
+def test_check_code_allows_typical_pandas_code():
+    check_code(TYPICAL_CODE)
+
+
+@pytest.mark.parametrize(
+    "code, rule",
+    [
+        # Imports other than pandas, numpy, datetime and math.
+        ("import os", "import os"),
+        ("import psycopg2", "import psycopg2"),
+        ("import numpy.ctypeslib", "import numpy.ctypeslib"),
+        ("from pandas.io.common import os", "use os"),
+        ("from pandas.io.common import stringify_path", "import pandas.io.common"),
+        ("from datetime import datetime as os", "use os"),
+        # Secrets through a module chain or a builtin.
+        ("x = pd.io.common.os.environ['DB_PASS']", "use environ"),
+        ("x = pd.io.common.os", "use os"),
+        ("x = open('.env').read()", "use open"),
+        ("x = getattr(pd, 'io')", "use getattr"),
+        ("x = __import__('os')", "use __import__"),
+        ("x = execute_sql_query.__self__", "use __self__"),
+        ("x = '{0.__class__}'.format(1)", "__"),
+        # Files and other connections.
+        ("df = pd.read_csv('.env')", "use read_csv"),
+        ("df = pd.read_sql('SELECT 1', 'postgresql://')", "use read_sql"),
+        ("x = np.loadtxt('.env')", "use loadtxt"),
+        ("df.to_csv('ask_data_bot/main.py')", "use to_csv"),
+        ("plt.savefig('x.png')", "use savefig"),
+        ("x = (", "could not be parsed"),
+    ],
+)
+def test_check_code_blocks_unsafe_code(code, rule):
+    with pytest.raises(GuardrailError, match=rule):
+        check_code(code)
+
+
+def test_contains_secret(monkeypatch):
+    monkeypatch.setenv("DB_PASS", "made-up-db-password")
+    monkeypatch.setenv("DB_USER", "short")
+
+    assert contains_secret("The value is made-up-db-password.")
+    # Under 8 characters: too likely to match an ordinary word.
+    assert not contains_secret("a short answer")
+    assert not contains_secret("97,036")

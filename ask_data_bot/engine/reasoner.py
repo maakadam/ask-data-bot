@@ -20,6 +20,7 @@ from pandasai.core.response import (
 )
 from pandasai_litellm.litellm import LiteLLM
 
+from ask_data_bot.engine.code_check import check_code, contains_secret
 from ask_data_bot.engine.guardrails import check_sql
 from ask_data_bot.engine.semantic_layer import EngineDataset
 from ask_data_bot.graph import EngineResult
@@ -72,8 +73,12 @@ class GuardedAgent(Agent):
         self.queries: list[str] = []
 
     def execute_code(self, code: str) -> dict:
-        """Run the generated code, recording only this attempt's queries."""
+        """Check the generated code, then run it, recording only its queries.
+
+        A blocked code raises ``GuardrailError``; PandasAI retries with it.
+        """
         self.queries = []
+        check_code(code)
         return super().execute_code(code)
 
     def _execute_sql_query(self, query: str) -> pd.DataFrame:
@@ -220,14 +225,19 @@ def make_engine(datasets: dict[str, EngineDataset], agent_factory=GuardedAgent):
         agent = agent_factory(dataset)
         response = agent.chat(dated_question(question, analysis_date))
         text = result_to_text(response)
+        query = ";\n".join(agent.queries)
         # No query ran: the number didn't come from the database (the
         # generated code made it up).
         if not agent.queries:
             text = None
+        # A secret in the answer or the query (generated code can put one in
+        # a SQL string): post nothing of either.
+        if contains_secret(f"{text or ''}\n{query}"):
+            text, query = None, ""
         return {
             "ok": text is not None,
             "result": text or "",
-            "query": ";\n".join(agent.queries),
+            "query": query,
             "assumptions": assumptions,
         }
 
