@@ -27,10 +27,17 @@ This file and PROJECT_CONTEXT.md are the only sources for the design.
 
 ## Intake
 - **Outside the allowed channels the bot posts nothing.** Development stays in the test channel, and a reply elsewhere would already be a post outside it.
-- **An empty user allowlist lets everyone in an allowed channel ask.** The channel allowlist is the main gate in v1.
+- **No per-user allowlist in v1: the channel allowlist is the only gate.** Anyone in the test channel can ask, graders included, and keeping a list of people up to date would only get in the way. The user check stays in Intake, unused (`main.py` passes an empty set, which lets everyone ask), so it can be switched on later without a rewrite.
 
 ## Logging
 - **Question ID, not answer ID.** It is created in Intake when the question arrives, so it tracks the whole flow, blocked and refused questions included.
+
+## Slack
+- **Socket Mode only, with Bolt.** No public URL is needed, so the bot runs from any machine. HTTP mode is out of scope for v1.
+- **"Working on it…" is posted by streaming the graph (`stream_mode="updates"`), after the Intake step lets the question through.** The graph stays free of Slack calls and the tests run it the same way. Blocked questions get only their blocked reply, and outside the allowed channels nothing is posted.
+  Considered and dropped: a callback passed into `make_graph` (Slack logic inside the graph).
+- **Bolt acks the mention before the handler runs.** A slow answer never makes Slack resend the event.
+- **A failed Slack post is logged under the question ID, not raised; an unexpected graph error after "working on it…" still posts the couldn't-answer reply.** The thread never stops at "working on it…" without a reply.
 
 ## Triage
 - **A failed Triage call, an unknown route or an answer without a view ends the run with the couldn't-answer reply.** Every question gets a reply and a logged outcome, and routes from the full design (clarify, confirm) can't crash v1.
