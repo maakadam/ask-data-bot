@@ -13,7 +13,7 @@ How it's used:
 - When the PR is merged, mark the item done here in the next PR.
 
 Done: graph skeleton with real Intake and Output (PR #4), 1. Review process (PR #6),
-2. Slack Bolt (PR #7), 3. Triage (PR #8).
+2. Slack Bolt (PR #7), 3. Triage (PR #8), 5. Triage routing in code (PR #9).
 
 ## 1. Review process
 
@@ -71,7 +71,8 @@ Done: graph skeleton with real Intake and Output (PR #4), 1. Review process (PR 
 - **Goal:** PandasAI v3 answers on the one view Triage picked, read-only.
 - **May touch:** `ask_data_bot/engine/`, `main.py` (to pass the real `engine_fn`),
   `pyproject.toml` and `poetry.lock` (pandasai 3, pandasai-litellm, pandasai-sql[postgres],
-  after a confirm), tests.
+  after a confirm), tests. Widened while building: docs/DECISIONS.md,
+  docs/build-assumptions.md and this file, which every code PR updates.
 - **Out of scope:** joins, the confirm step, the verified lane, views other than payments
   and users.
 - **Done when:**

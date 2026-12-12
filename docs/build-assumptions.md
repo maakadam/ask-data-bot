@@ -6,12 +6,12 @@ One line each: assumptions not covered by the prompt or docs.
 - `#analytics` in the couldn't-answer reply is a placeholder from the earlier design notes; replace it with the real help channel.
 - Questions over 500 characters are blocked. No limit was given; 500 fits any real question.
 - The question ID is the first 12 hex characters of a UUID4: short enough to quote, unique enough for the log.
-- The Engine returns its result as text (`EngineResult.result`); the real Engine PR decides how PandasAI's result becomes text.
+- The Engine returns its result as text (`EngineResult.result`): a number with thousands separators (up to 4 decimals), a string as PandasAI gave it, a table as a code block. A chart is not posted (couldn't answer): v1 replies are text only. Rates come out as PandasAI computed them (0.5332, not 53.32%).
 - Triage refusals carry an optional `suggestion` (what to offer instead, as in Q5), added after the fixed refusal text.
 - Log lines hold the step, decision and short fields only, not the question text or results; inputs and outputs are still deferred: the real Triage logs only its route and view, and a rejected LLM reply only its error type.
 - The thread to reply in is the message's `thread_ts`, or its `ts` if it starts a new thread.
 - The allowed channels come from `SLACK_ALLOWED_CHANNELS`, as comma-separated Slack channel IDs.
-- Until the real Engine is built, `main.py` uses a placeholder Engine that returns a fixed text with no numbers, so no made-up figure reaches Slack. (Triage was a placeholder too until item 3.)
+- Until item 4, `main.py` used a placeholder Engine that returned a fixed text with no numbers, so no made-up figure reached Slack. (Triage was a placeholder too until item 3.)
 - The bot is started with `poetry run python -m ask_data_bot.main` and only answers while that process runs.
 - No check for a mention that Slack delivers twice (for example after a Socket Mode reconnect): it is rare, and the thread would only get a second answer. Revisit if it shows up in the log.
 - `slack_sdk` is imported directly (for `SlackApiError`) without being listed in `pyproject.toml`: slack-bolt is built on it and always installs it.
@@ -25,4 +25,14 @@ One line each: assumptions not covered by the prompt or docs.
 - `V1_SUGGESTION` (the sentence after every refusal) is written by hand from the two v1 table descriptions; update it when `V1_VIEWS` changes. It lives in `triage/index.py`, not in `output/formatter.py`, because item 5 doesn't touch the output; the formatter adds it after the refusal text as before.
 - The prompt examples are made up, and none is one of the manual-test questions or close to one, so the manual check tests matching, not memory.
 - The prompt files are read once when the Router is built, so a missing file stops the bot at startup, not on the first question.
+- The Engine posts no table or text of more than 50 rows or lines, and no table or text over 3,000 characters: past that it is a list, not an aggregate. No limit was given.
+- A table result whose labels are in its index (a pandas groupby) gets them back as columns before it is posted.
+- The Engine model is `ENGINE_MODEL` in `main.py` (`gpt-4.1-mini`, like Triage), with a 60-second timeout and PandasAI's `max_retries` at 2 (default 3), to keep replies fast.
+- The query in the reply is the SQL PandasAI wrote, with its table name (`payments`, not `public.payments`); the "Based on" line names the full view. With several queries in one answer, they are joined with `;`.
+- The PandasAI source table is the bare name (`payments`): PandasAI 3.0.0 quotes `public.payments` as one identifier. The read-only role's `search_path` must include `public` (Postgres default).
+- The schema files drop the note on 235 paid subscriptions with no payments: it is about public.subscriptions, and a count on payments alone never includes them.
+- The analysis date comes from the view in play (its event-date column), not from both views: v1 has one view per question. Both end on 2026-09-24.
+- The analysis-date assumption ("The data runs to …") is added to every Engine answer, even when the question names a fixed month.
+- `sqlglot` is imported directly by the guardrails without being listed in `pyproject.toml`: pandasai depends on it and pins its version.
+- PandasAI creates an empty `exports/charts/` folder when an agent starts; it is in `.gitignore`.
 - `V1_NOTES` starts with one note (churn, renewals and plans need `public.subscriptions`), from the first manual test; more are added only when a test question shows a trap.
