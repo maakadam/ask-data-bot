@@ -1,0 +1,48 @@
+# PandasAI v3 schema for public.payments, written by hand for v1 from
+# ai-analyst-start's knowledge/beam/payments.yaml (commit 2aee4fe).
+# Left out: the renewal and churn measures (they need public.subscriptions and a
+# window function), the derived dimensions, the joins and the golden queries.
+# No connection here: the Engine adds the read-only login from env vars.
+# event_column and role are ours: PandasAI ignores them, and they never reach
+# its prompt. No double quotes in the description: PandasAI puts it inside a
+# double-quoted attribute.
+
+name: payments
+event_column: payment_date
+
+description: |
+  One row per payment transaction on a subscription. Use it for revenue, paying subscriptions, prices and payment methods.
+  Measures (use these definitions):
+  - revenue_usd = SUM(amount_usd) of the payments in the period: cash collected. Annual plans count in full when charged, not spread over the year.
+  - paying_subscriptions = COUNT(DISTINCT subscription_id) of the payments in the period: subscriptions with at least one payment. Some monthly subscriptions are charged twice in a month, so always count distinct subscription_id, never payment rows.
+  Rules:
+  - A period includes its start and excludes its end: payment_date >= start AND payment_date < end.
+  - Query only this table, and return only aggregates: no joins, no WITH, no window functions, no single rows. IDs may only be counted.
+  Notes:
+  - Monthly revenue jumps in March 2026 because of the price rise from $10 to $12, not because of more subscribers.
+  - Annual plans are charged $100 up front, so annual revenue arrives in lumps rather than spread over the year.
+
+source:
+  type: postgres
+  # The bare name: PandasAI 3.0.0 quotes public.payments as one identifier,
+  # which Postgres can't find. The search_path finds it in public.
+  table: payments
+
+columns:
+  - name: payment_id
+    type: integer
+    description: Unique identifier for the payment.
+    role: id
+  - name: subscription_id
+    type: integer
+    description: The subscription that was charged.
+    role: id
+  - name: payment_date
+    type: datetime
+    description: Date and time when the payment was made.
+  - name: amount_usd
+    type: float
+    description: The amount charged, in US dollars. Monthly is $10 for charges before 2026-03-01 and $12 from then on; annual is always $100.
+  - name: method
+    type: string
+    description: The payment method used. One of card, paypal, apple_pay or google_pay.

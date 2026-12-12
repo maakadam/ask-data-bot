@@ -1,0 +1,42 @@
+# PandasAI v3 schema for public.users, written by hand for v1 from
+# ai-analyst-start's knowledge/beam/users.yaml (commit 2aee4fe).
+# Left out: the derived dimension and the golden query (signup_month is one
+# DATE_TRUNC away). The description says signups, not any metric: v1 has no joins.
+# No connection here: the Engine adds the read-only login from env vars.
+# event_column and role are ours: PandasAI ignores them, and they never reach
+# its prompt. No double quotes in the description: PandasAI puts it inside a
+# double-quoted attribute.
+
+name: users
+event_column: signup_date
+
+description: |
+  One row per Beam user account. Use it for signups, broken down by region (country) or signup device.
+  Measures (use these definitions):
+  - signups = COUNT(user_id) of the accounts created in the period.
+  Rules:
+  - A period includes its start and excludes its end: signup_date >= start AND signup_date < end.
+  - Query only this table, and return only aggregates: no joins, no WITH, no window functions, no single rows. IDs may only be counted.
+  Notes:
+  - September 2025 has a one-off signup spike, and signups rise from August 2026 when trials launched.
+
+source:
+  type: postgres
+  # The bare name: PandasAI 3.0.0 quotes public.users as one identifier,
+  # which Postgres can't find. The search_path finds it in public.
+  table: users
+
+columns:
+  - name: user_id
+    type: integer
+    description: Unique identifier for the user.
+    role: id
+  - name: signup_date
+    type: datetime
+    description: Date and time when the user created their account.
+  - name: country
+    type: string
+    description: The user's region at signup, from IP geolocation. One of US, EU, India or Rest (all other countries). Despite the name it is a region, so questions about a single country such as Germany can't be answered.
+  - name: device_type
+    type: string
+    description: The device used to sign up. One of iOS, Android or Web.
