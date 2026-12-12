@@ -1,0 +1,244 @@
+"""Tests for the Reasoner: results, the analysis date, GuardedAgent and engine_fn.
+
+Offline: no LLM or database calls. All data is made up.
+"""
+
+import datetime
+
+import pandas as pd
+import pandasai as pai
+import pytest
+from pandasai.core.response import (
+    ChartResponse,
+    DataFrameResponse,
+    ErrorResponse,
+    NumberResponse,
+    StringResponse,
+)
+
+from ask_data_bot.engine.guardrails import GuardrailError
+from ask_data_bot.engine.reasoner import (
+    MAX_RESULT_ROWS,
+    MAX_TEXT_LENGTH,
+    GuardedAgent,
+    dated_question,
+    format_number,
+    last_complete_month,
+    make_engine,
+    result_to_text,
+)
+
+PAYMENTS = {"payments", "public.payments"}
+PAYMENT_IDS = {"payment_id", "subscription_id"}
+PAYMENT_COLUMNS = PAYMENT_IDS | {"payment_date", "amount_usd", "method"}
+
+
+# --- Results ---
+
+
+@pytest.mark.parametrize(
+    "value, text",
+    [(97036, "97,036"), (97036.0, "97,036"), (0.53317, "0.5332"), (1234.5, "1,234.5")],
+)
+def test_format_number(value, text):
+    assert format_number(value) == text
+
+
+def test_result_to_text_by_response_type():
+    assert result_to_text(NumberResponse(1234)) == "1,234"
+    assert result_to_text(StringResponse("Revenue was $1,234.")) == (
+        "Revenue was $1,234."
+    )
+    table = pd.DataFrame({"device_type": ["iOS", "Web"], "signups": [12, 34]})
+    text = result_to_text(DataFrameResponse(table))
+    assert text.startswith("```\n") and text.endswith("\n```")
+    assert "iOS" in text and "34" in text
+
+
+def test_result_to_text_keeps_group_labels():
+    payments = pd.DataFrame(
+        {"method": ["card", "card", "paypal"], "amount_usd": [10.0, 12.0, 100.0]}
+    )
+    series = payments.groupby("method")["amount_usd"].sum()
+    frame = payments.groupby("method").sum()
+
+    for value in (series, frame):
+        text = result_to_text(DataFrameResponse(value))
+        assert "card" in text and "paypal" in text and "method" in text
+
+
+def test_result_to_text_returns_none_when_there_is_no_answer():
+    long_table = pd.DataFrame({"n": range(MAX_RESULT_ROWS + 1)})
+    assert result_to_text(DataFrameResponse(long_table)) is None
+    # One row, one cell, but too long: glued rows, not an aggregate.
+    wide_table = pd.DataFrame({"rows": ["x" * (MAX_TEXT_LENGTH + 1)]})
+    assert result_to_text(DataFrameResponse(wide_table)) is None
+    long_text = "\n".join(f"line {n}" for n in range(MAX_RESULT_ROWS + 1))
+    assert result_to_text(StringResponse(long_text)) is None
+    assert result_to_text(StringResponse("x" * (MAX_TEXT_LENGTH + 1))) is None
+    assert result_to_text(NumberResponse(float("nan"))) is None
+    assert result_to_text(ErrorResponse()) is None
+    assert result_to_text(ChartResponse("exports/charts/chart.png", "")) is None
+
+
+def test_last_complete_month():
+    assert last_complete_month(datetime.date(2026, 9, 24)) == "August 2026"
+    assert last_complete_month(datetime.date(2026, 1, 5)) == "December 2025"
+    assert last_complete_month(datetime.date(2026, 8, 31)) == "July 2026"
+
+
+def test_dated_question_puts_the_date_first():
+    text = dated_question("How much revenue last month?", datetime.date(2026, 9, 24))
+    assert "2026-09-24" in text and "August 2026" in text
+    assert text.endswith("Question: How much revenue last month?")
+
+
+# --- GuardedAgent on a local dataframe (DuckDB, no LLM, no database) ---
+
+
+@pytest.fixture
+def local_agent(tmp_path, monkeypatch):
+    """A GuardedAgent on made-up payments; PandasAI's folders go to tmp_path."""
+    monkeypatch.chdir(tmp_path)
+    df = pai.DataFrame(
+        pd.DataFrame(
+            {
+                "payment_id": [1, 2, 3],
+                "amount_usd": [10.0, 12.0, 100.0],
+                "method": ["card", "card", "paypal"],
+            }
+        )
+    )
+    name = df.schema.name
+    agent = GuardedAgent(
+        {
+            "view": "public.payments",
+            "df": df,
+            "table_names": {name},
+            "columns": {"payment_id", "amount_usd", "method"},
+            "id_columns": {"payment_id"},
+            "event_column": "payment_date",
+        }
+    )
+    return agent, name
+
+
+def test_guarded_agent_runs_and_records_an_allowed_query(local_agent):
+    agent, name = local_agent
+    sql = f"SELECT method, SUM(amount_usd) AS revenue FROM {name} GROUP BY method"
+
+    result = agent._execute_sql_query(sql)
+
+    assert dict(zip(result["method"], result["revenue"])) == {
+        "card": 22.0,
+        "paypal": 100.0,
+    }
+    assert agent.queries == [sql]
+
+
+def test_guarded_agent_blocks_a_query_before_it_runs(local_agent):
+    agent, name = local_agent
+
+    with pytest.raises(GuardrailError):
+        agent._execute_sql_query(f"SELECT payment_id, amount_usd FROM {name}")
+
+    assert agent.queries == []
+
+
+# --- engine_fn with a fake agent ---
+
+
+class FakeDataFrame:
+    """Answers the analysis-date query with a made-up date."""
+
+    def __init__(self):
+        self.queries = []
+
+    def execute_sql_query(self, sql):
+        self.queries.append(sql)
+        return pd.DataFrame({"analysis_date": [datetime.date(2026, 9, 24)]})
+
+
+class FakeAgent:
+    """Returns a fixed response and records the question it got."""
+
+    def __init__(self, response, queries):
+        self.response = response
+        self.planned_queries = queries
+        self.queries = []
+        self.question = None
+
+    def chat(self, question):
+        self.question = question
+        self.queries = list(self.planned_queries)
+        return self.response
+
+
+def make_fake_engine(response, queries=("SELECT SUM(amount_usd) FROM payments",)):
+    """Return an engine_fn on one fake view, and the fake parts to inspect."""
+    df = FakeDataFrame()
+    dataset = {
+        "view": "public.payments",
+        "df": df,
+        "table_names": PAYMENTS,
+        "columns": PAYMENT_COLUMNS,
+        "id_columns": PAYMENT_IDS,
+        "event_column": "payment_date",
+    }
+    agent = FakeAgent(response, queries)
+    engine = make_engine({"public.payments": dataset}, agent_factory=lambda d: agent)
+    return engine, df, agent
+
+
+def test_engine_answers_with_result_query_and_assumption():
+    engine, df, agent = make_fake_engine(NumberResponse(1234.0))
+
+    outcome = engine("How much revenue did we make last month?", "public.payments")
+
+    assert outcome["ok"] is True
+    assert outcome["result"] == "1,234"
+    assert outcome["query"] == "SELECT SUM(amount_usd) FROM payments"
+    assert outcome["assumptions"] == [
+        "The data runs to 2026-09-24, so the last complete month is August 2026."
+    ]
+    assert df.queries == [
+        "SELECT MAX(payment_date)::date AS analysis_date FROM public.payments"
+    ]
+    assert "2026-09-24" in agent.question
+    assert agent.question.endswith("How much revenue did we make last month?")
+
+
+def test_engine_looks_up_the_analysis_date_once():
+    engine, df, _ = make_fake_engine(NumberResponse(1234.0))
+    assert len(df.queries) == 1  # at startup, before any question
+
+    engine("How much revenue did we make last month?", "public.payments")
+    engine("How much revenue did we make in July?", "public.payments")
+
+    assert len(df.queries) == 1
+
+
+def test_engine_returns_not_ok_when_pandasai_gives_up():
+    engine, _, _ = make_fake_engine(ErrorResponse())
+
+    outcome = engine("How much revenue did we make last month?", "public.payments")
+
+    assert outcome["ok"] is False
+    assert outcome["result"] == ""
+
+
+def test_engine_returns_not_ok_when_no_query_ran():
+    # A number the generated code made up, or read from the prompt's sample rows.
+    engine, _, _ = make_fake_engine(NumberResponse(1234), queries=())
+
+    outcome = engine("How much revenue did we make last month?", "public.payments")
+
+    assert outcome["ok"] is False
+    assert outcome["query"] == ""
+
+
+def test_engine_raises_for_a_view_outside_v1():
+    engine, _, _ = make_fake_engine(NumberResponse(1))
+
+    with pytest.raises(KeyError):
+        engine("How many sessions?", "public.sessions")
