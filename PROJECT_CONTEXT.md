@@ -57,7 +57,7 @@ v1 is done when, from the questions in [tests/test-questions.md](tests/test-ques
 
 ## Architecture summary
 
-Diagram: `../slackbot-design/design/slackbot-system-design-v2.png`. It shows the full design.
+Diagram: [docs/slackbot-system-design-v2.png](docs/slackbot-system-design-v2.png). It shows the full design.
 
 | # | Subsystem | Components | Package | In v1 |
 |---|---|---|---|---|
@@ -88,7 +88,7 @@ confirm the question, or "working on it…".
 
 The external systems are the **LLM** (used by Triage and the Engine), the **database** (read
 only) and the **log**. Every step writes its decision, input, output and timestamp to the log
-under one answer ID.
+under one question ID.
 
 ## Key inputs and outputs
 
@@ -107,7 +107,7 @@ under one answer ID.
   - the assumptions it made,
   - the query, one click away.
 - Early replies: blocked, no data, not in the bot yet, clarify, confirm, working on it.
-- Log entries for every step, under one answer ID.
+- Log entries for every step, under one question ID.
 - An entry in the assumptions list for every assumption the bot made.
 
 ## Design rationale
@@ -123,8 +123,8 @@ under one answer ID.
   rules, not conventions.
 - **Answers are honest about their basis.** The assumptions and the query come with every
   answer, so users can check the work.
-- **Every step is logged under one answer ID.** Any answer can be traced from the question to
-  the reply.
+- **Every step is logged under one question ID.** Any question can be traced from the moment it
+  arrives to the reply, blocked and refused ones included.
 - **One simple assumptions list.** Reviewing it shows which silent choices keep coming back,
   so the semantic layer and prompts can be tightened.
 - **A small v1.** Two tables, one lane and everything labelled 🔍 keep the first version

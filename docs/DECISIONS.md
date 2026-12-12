@@ -1,0 +1,33 @@
+# Decisions
+
+Build choices with their reasons, grouped by component. Updated in the same PR as the change.
+This file and PROJECT_CONTEXT.md are the only sources for the design.
+
+## Orchestration
+- **LangGraph as a plain graph: one state, a node per subsystem, conditional edges to END for early replies.** The code has the same shape as the design diagram and follows the pattern from data-analyst-agent. The Metrics lane, the retry and the clarify/confirm exits later become new nodes, not a rewrite.
+  Considered and dropped: plain Python functions (simpler now, a rewrite when the full design lands).
+- **No checkpointer and no `interrupt`.** Memory is the Slack thread (design decision): each mention is a new run, and a reply in the thread is a new run too.
+- **The graph takes its LLM and PandasAI calls as functions (`triage_fn`, `engine_fn`).** The smoke test runs the whole flow offline with fakes.
+- **LangSmith off for now.** It would send questions and Slack user IDs to an outside service. Revisit for evals after v1: the test questions are made up and the results are aggregates.
+
+## Docs
+- **The design lives in this repo only: PROJECT_CONTEXT.md and this file.** The earlier design notes outside the repo have drifted from the build (for example "answer ID"), so they are no longer referenced.
+- **The v2 diagram is a snapshot in `docs/`, as a PNG only.** It shows the full design; PROJECT_CONTEXT.md says what v1 builds. If the design changes, redraw it and replace the PNG.
+
+## Python
+- **Python 3.11 only.** LangGraph 1.x and langchain-openai 1.x need 3.11 or newer, and PandasAI v3 stops at 3.11.
+  Considered and dropped: keeping 3.10 with LangGraph 0.6 (two major versions behind, and it resolved to a langchain-core dev pre-release).
+
+## Intake
+- **Outside the allowed channels the bot posts nothing.** Development stays in the test channel, and a reply elsewhere would already be a post outside it.
+- **An empty user allowlist lets everyone in an allowed channel ask.** The channel allowlist is the main gate in v1.
+
+## Logging
+- **Question ID, not answer ID.** It is created in Intake when the question arrives, so it tracks the whole flow, blocked and refused questions included.
+
+## Triage
+- **A failed Triage call, an unknown route or an answer without a view ends the run with the couldn't-answer reply.** Every question gets a reply and a logged outcome, and routes from the full design (clarify, confirm) can't crash v1.
+
+## Output
+- **Text that doesn't come from a template is escaped for Slack (`&`, `<`, `>`).** Slack reads `<...>` as a link or mention even in code blocks: SQL with `<` would show garbled, and data could ping a channel.
+- **Every reply text, early replies included, comes from templates in `output/formatter.py`.** One place for the wording, and no LLM writes any of it.
