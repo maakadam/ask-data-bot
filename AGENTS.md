@@ -33,5 +33,6 @@ Read PROJECT_CONTEXT.md first. It covers scope, architecture and what is not in 
 - Never push to main. Never force-push.
 - Before every push: rebase onto origin/main, run the tests, run `poetry run python scripts/check_credentials.py` and check the diff for personal data.
 - Never merge a PR: I review and merge it, with a merge commit (not squash). After the merge, delete the branch locally and on origin.
+- Before deleting a branch, check that its PR shows as merged and its commits are on origin/main.
 - In PowerShell, pass commit messages and PR bodies through a file (`git commit -F`, `gh pr create --body-file`).
 - Record design decisions in docs/DECISIONS.md, in the same PR as the change. For the design's reasons, see ../slackbot-design/DECISIONS.md.
