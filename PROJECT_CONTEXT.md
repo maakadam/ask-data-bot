@@ -70,7 +70,8 @@ Diagram: [docs/slackbot-system-design-v2.png](docs/slackbot-system-design-v2.png
 How they work together:
 
 1. **Intake** reads the Slack mention and its thread. Its guardrails block people without
-   access and messages that are empty or too long.
+   access and messages that are empty or too long. In v1, access means being in an allowed
+   channel: there is no per-user allowlist.
 2. **Triage** checks the question against a short index of the data we have, using the LLM
    for the decision. It answers, asks back or refuses. For an answer it picks the data
    source and tags the question exploratory or verified.

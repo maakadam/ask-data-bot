@@ -34,6 +34,7 @@ Done: graph skeleton with real Intake and Output (PR #4), 1. Review process (PR 
 - **May touch:** `ask_data_bot/main.py`, a new Slack module, `.env.example`, `pyproject.toml`
   and `poetry.lock` (slack-bolt, after a confirm), tests. Also `output/formatter.py`, for the
   "working on it…" template: every reply text comes from there (docs/DECISIONS.md, Output).
+  And PROJECT_CONTEXT.md, the Intake line, after the per-user allowlist was cut.
 - **Out of scope:** real Triage and Engine (the fakes stay), thread context, HTTP mode, a
   per-user allowlist (cut while building: the channel allowlist is enough for v1, and a list
   of people would get in the way of testers).
