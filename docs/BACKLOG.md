@@ -115,12 +115,14 @@ Done: graph skeleton with real Intake and Output (PR #4), 1. Review process (PR 
 - **Goal:** the Engine returns the raw answer (a number or a table) and Output turns it into
   text, so all reply text is made in one place and the Metrics lane can reuse it later. Added
   in the item 4 walkthrough: numbers in a table showed unformatted (`97036.0`, `0.533171`)
-  while a single number showed as `97,036`. Can go before Acceptance; it isn't needed for it.
+  while a single number showed as `97,036`, without the name the query gave it
+  (`revenue_usd`). Can go before Acceptance; it isn't needed for it.
 - **May touch:** `EngineResult` and the state in `graph.py`, `ask_data_bot/output/`,
   `ask_data_bot/engine/reasoner.py` (`result_to_text` and `format_number` move out), tests.
 - **Out of scope:** what counts as an aggregate (the row and length caps, NaN, charts, "no
   query ran"): that stays in the Engine. Percentages, charts, new reply templates.
 - **Done when:**
   - Numbers get thousands separators everywhere, also in table cells.
+  - A single number keeps its label from the query, for example `revenue_usd: 97,036`.
   - Text, number and table answers are formatted only in `output/formatter.py`.
   - Offline tests cover a number, a text and a table answer.
