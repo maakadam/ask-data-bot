@@ -66,3 +66,13 @@ def test_schema_descriptions_have_no_double_quotes():
     # PandasAI puts the description inside a double-quoted attribute.
     for dataset in load_datasets(FAKE_CONNECTION).values():
         assert '"' not in dataset["df"].schema.description
+
+
+def test_prompt_sample_has_column_names_and_no_rows():
+    # head() is what PandasAI puts in the prompt. It must not query the
+    # database (db.invalid would fail) or hold any data.
+    for dataset in load_datasets(FAKE_CONNECTION).values():
+        df = dataset["df"]
+        sample = df.head()
+        assert sample.empty
+        assert list(sample.columns) == [column.name for column in df.schema.columns]

@@ -215,8 +215,8 @@ def make_engine(datasets: dict[str, EngineDataset], agent_factory=GuardedAgent):
         agent = agent_factory(dataset)
         response = agent.chat(dated_question(question, analysis_date))
         text = result_to_text(response)
-        # No query ran: the number didn't come from the database (it could be
-        # made up, or read from the sample rows in PandasAI's prompt).
+        # No query ran: the number didn't come from the database (the
+        # generated code made it up).
         if not agent.queries:
             text = None
         return {

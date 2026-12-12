@@ -9,6 +9,7 @@ schema, password included, to disk.
 from pathlib import Path
 from typing import TypedDict
 
+import pandas as pd
 import yaml
 from pandasai.data_loader.semantic_layer_schema import SemanticLayerSchema
 from pandasai.data_loader.sql_loader import SQLDatasetLoader
@@ -76,6 +77,12 @@ def load_datasets(connection: dict) -> dict[str, EngineDataset]:
         # PandasAI ignores the keys it doesn't know (event_column, role).
         schema = SemanticLayerSchema(**data)
         df = SQLDatasetLoader(schema, f"beam/{schema.name}").load()
+        # PandasAI puts the first 5 rows of the view in every prompt. An empty
+        # sample keeps all data out of the prompt: the LLM sees only the column
+        # names here, and their types and allowed values in the schema. This
+        # sets a private attribute (pandasai 3.0.0, pinned), which
+        # VirtualDataFrame.head() returns instead of querying the database.
+        df._head = pd.DataFrame(columns=[column.name for column in schema.columns])
         datasets[view] = {
             "view": view,
             "df": df,
