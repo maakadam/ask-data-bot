@@ -25,5 +25,9 @@ This file and PROJECT_CONTEXT.md are the only sources for the design.
 ## Logging
 - **Question ID, not answer ID.** It is created in Intake when the question arrives, so it tracks the whole flow, blocked and refused questions included.
 
+## Triage
+- **A failed Triage call, an unknown route or an answer without a view ends the run with the couldn't-answer reply.** Every question gets a reply and a logged outcome, and routes from the full design (clarify, confirm) can't crash v1.
+
 ## Output
+- **Text that doesn't come from a template is escaped for Slack (`&`, `<`, `>`).** Slack reads `<...>` as a link or mention even in code blocks: SQL with `<` would show garbled, and data could ping a channel.
 - **Every reply text, early replies included, comes from templates in `output/formatter.py`.** One place for the wording, and no LLM writes any of it.

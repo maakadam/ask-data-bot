@@ -2,8 +2,9 @@
 
 import re
 
-# Slack writes a mention as <@U123ABC>. Strip it so only the question is left.
-MENTION_PATTERN = re.compile(r"<@[A-Z0-9]+>")
+# Slack writes a mention as <@U123ABC> or <@U123ABC|name>. Only the mention at
+# the start (the bot) is removed: a mention inside the question is part of it.
+LEADING_MENTION_PATTERN = re.compile(r"^\s*<@[A-Z0-9]+(\|[^>]*)?>")
 
 
 def parse_event(event: dict) -> dict:
@@ -21,7 +22,7 @@ def parse_event(event: dict) -> dict:
         is the message's own thread, or the message itself if it starts one.
     """
     text = event.get("text", "")
-    question = MENTION_PATTERN.sub("", text).strip()
+    question = LEADING_MENTION_PATTERN.sub("", text).strip()
     return {
         "question": question,
         "user_id": event.get("user", ""),

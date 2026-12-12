@@ -46,6 +46,9 @@ class EngineResult(TypedDict):
     assumptions: list[str]
 
 
+# The routes Triage may return. Anything else is treated as a Triage error.
+TRIAGE_ROUTES = ("answer", "no_data", "not_yet")
+
 TriageFn = Callable[[str], TriageDecision]
 EngineFn = Callable[[str, str], EngineResult]
 
@@ -134,33 +137,49 @@ def make_graph(
         return {**parsed, "question_id": question_id, "blocked_reason": None}
 
     def triage_node(state: BotState) -> dict:
-        """Decide whether to answer the question and from which view."""
-        decision = triage_fn(state["question"])
-        route = decision["route"]
-        log_step(state["question_id"], "triage", route, view=decision["view"] or "-")
-        update = {
-            "route": route,
-            "view": decision["view"],
-            "assumptions": list(decision["assumptions"]),
-        }
+        """Decide whether to answer the question and from which view.
+
+        A failed call or a decision the graph can't use ends the run with the
+        "couldn't answer" reply, so every question gets a reply and a logged
+        outcome.
+        """
+        question_id = state["question_id"]
+        try:
+            decision = triage_fn(state["question"])
+            route = decision["route"]
+            view = decision["view"]
+            assumptions = list(decision["assumptions"])
+            suggestion = decision["suggestion"]
+        except Exception as error:  # Any failure becomes "couldn't answer".
+            log_step(question_id, "triage", "error", error=type(error).__name__)
+            return {"route": "error", "reply": format_couldnt_answer(question_id)}
+        if route not in TRIAGE_ROUTES or (route == "answer" and not view):
+            log_step(question_id, "triage", "error", error="invalid_decision")
+            return {"route": "error", "reply": format_couldnt_answer(question_id)}
+        log_step(question_id, "triage", route, view=view or "-")
+        update = {"route": route, "view": view, "assumptions": assumptions}
         if route != "answer":
-            update["reply"] = format_refusal(route, decision["suggestion"])
+            update["reply"] = format_refusal(route, suggestion)
         return update
 
     def engine_node(state: BotState) -> dict:
         """Run the question on the view Triage picked."""
         try:
             outcome = engine_fn(state["question"], state["view"])
+            update = {
+                "engine_ok": bool(outcome["ok"]),
+                "result": str(outcome["result"]),
+                "query": str(outcome["query"]),
+                "assumptions": state.get("assumptions", [])
+                + list(outcome["assumptions"]),
+            }
         except Exception as error:  # Any failure becomes "couldn't answer".
-            log_step(state["question_id"], "engine", "error", error=type(error).__name__)
+            error_name = type(error).__name__
+            log_step(state["question_id"], "engine", "error", error=error_name)
             return {"engine_ok": False, "result": "", "query": ""}
-        log_step(state["question_id"], "engine", "ok" if outcome["ok"] else "no_answer")
-        return {
-            "engine_ok": outcome["ok"],
-            "result": outcome["result"],
-            "query": outcome["query"],
-            "assumptions": state.get("assumptions", []) + list(outcome["assumptions"]),
-        }
+        decision = "ok" if update["engine_ok"] else "no_answer"
+        log_step(state["question_id"], "engine", decision)
+        return update
 
     def output_node(state: BotState) -> dict:
         """Fill the answer template."""
