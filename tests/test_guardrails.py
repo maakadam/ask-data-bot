@@ -12,8 +12,8 @@ USER_IDS = {"user_id"}
 USER_COLUMNS = USER_IDS | {"signup_date", "country", "device_type"}
 
 # check_sql's arguments after the query, per view.
-PAYMENTS_VIEW = (PAYMENTS, PAYMENT_IDS, PAYMENT_COLUMNS)
-USERS_VIEW = (USERS, USER_IDS, USER_COLUMNS)
+PAYMENTS_VIEW = (PAYMENTS, PAYMENT_IDS, PAYMENT_COLUMNS, {"payment_date"})
+USERS_VIEW = (USERS, USER_IDS, USER_COLUMNS, {"signup_date"})
 
 
 @pytest.mark.parametrize(
@@ -60,6 +60,36 @@ USERS_VIEW = (USERS, USER_IDS, USER_COLUMNS)
 )
 def test_check_sql_allows_aggregates_on_the_view(sql, view):
     check_sql(sql, *view)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT signup_date::date AS day, COUNT(*) FROM users GROUP BY 1",
+        "SELECT DATE_TRUNC('week', signup_date) AS week, COUNT(*) FROM users GROUP BY 1",
+        "SELECT EXTRACT(DOW FROM signup_date) AS dow, COUNT(*) FROM users GROUP BY dow",
+        "SELECT country, MIN(signup_date), MAX(signup_date) FROM users GROUP BY country",
+    ],
+)
+def test_check_sql_allows_timestamps_by_day_or_coarser(sql):
+    check_sql(sql, *USERS_VIEW)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        # One group per user account (review F4).
+        "SELECT signup_date, country, device_type, COUNT(*) FROM users "
+        "GROUP BY 1, 2, 3 ORDER BY 1 DESC LIMIT 50",
+        "SELECT signup_date::text AS t, COUNT(*) FROM users GROUP BY t",
+        "SELECT DATE_TRUNC('second', signup_date) AS s, COUNT(*) FROM users GROUP BY s",
+        "SELECT EXTRACT(EPOCH FROM signup_date) AS e, COUNT(*) FROM users GROUP BY e",
+        "SELECT d, COUNT(*) FROM (SELECT signup_date AS d FROM users) t GROUP BY d",
+    ],
+)
+def test_check_sql_blocks_exact_timestamps(sql):
+    with pytest.raises(GuardrailError, match="by day or coarser"):
+        check_sql(sql, *USERS_VIEW)
 
 
 @pytest.mark.parametrize(

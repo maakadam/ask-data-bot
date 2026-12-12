@@ -67,6 +67,7 @@ class GuardedAgent(Agent):
         super().__init__(dataset["df"])
         self.table_names = {name.lower() for name in dataset["table_names"]}
         self.columns = {name.lower() for name in dataset["columns"]}
+        self.time_columns = {name.lower() for name in dataset["time_columns"]}
         self.id_columns = {name.lower() for name in dataset["id_columns"]}
         self.queries: list[str] = []
 
@@ -81,7 +82,9 @@ class GuardedAgent(Agent):
         This overrides a private PandasAI method (pandasai 3.0.0, pinned):
         it is where the generated code's ``execute_sql_query`` calls land.
         """
-        check_sql(query, self.table_names, self.id_columns, self.columns)
+        check_sql(
+            query, self.table_names, self.id_columns, self.columns, self.time_columns
+        )
         result = super()._execute_sql_query(query)
         self.queries.append(query)
         return result

@@ -2,8 +2,8 @@
 
 The rules: one plain SELECT on the one view Triage picked, using only its own
 columns, whose output columns are all aggregates (COUNT, SUM, AVG, MIN, MAX)
-or GROUP BY keys, and that only counts ID columns. The read-only database
-role is the backstop.
+or GROUP BY keys, that only counts ID columns, and that groups timestamps by
+day or coarser. The read-only database role is the backstop.
 """
 
 import sqlglot
@@ -15,6 +15,12 @@ ALLOWED_AGGREGATES = (exp.Count, exp.Sum, exp.Avg, exp.Min, exp.Max)
 
 # Today's date in the database is not the analysis date of the data.
 CURRENT_TIME_FUNCTIONS = (exp.CurrentDate, exp.CurrentTimestamp, exp.CurrentTime)
+
+# A timestamp may be selected or grouped by day or coarser. Finer than that
+# (the exact time, a SECOND or EPOCH), each group can be a single row.
+# DOW, ISODOW and DOY are the day of the week or year.
+COARSE_TIME_UNITS = {"DAY", "WEEK", "MONTH", "QUARTER", "YEAR", "ISOYEAR"}
+COARSE_TIME_UNITS |= {"DOW", "ISODOW", "DOY"}
 
 
 class GuardrailError(Exception):
@@ -68,8 +74,32 @@ def has_own_aggregate(projection: exp.Expression, query: exp.Select) -> bool:
     )
 
 
+def is_coarse_time(column: exp.Column) -> bool:
+    """Say whether a timestamp column is used by day or coarser.
+
+    The nearest wrapper decides: an aggregate (``MIN``, ``MAX``), a cast to
+    date, or ``DATE_TRUNC`` or ``EXTRACT`` with a unit of a day or more.
+    """
+    node = column.parent
+    while node is not None and not isinstance(node, exp.Select):
+        if isinstance(node, exp.AggFunc):
+            return True
+        if isinstance(node, exp.Cast) and node.to.is_type("date"):
+            return True
+        if isinstance(node, (exp.TimestampTrunc, exp.DateTrunc)):
+            return node.text("unit").upper() in COARSE_TIME_UNITS
+        if isinstance(node, exp.Extract):
+            return node.this.name.upper() in COARSE_TIME_UNITS
+        node = node.parent
+    return False
+
+
 def check_sql(
-    sql: str, table_names: set[str], id_columns: set[str], columns: set[str]
+    sql: str,
+    table_names: set[str],
+    id_columns: set[str],
+    columns: set[str],
+    time_columns: set[str],
 ) -> None:
     """Check a query against the Engine guardrails.
 
@@ -85,6 +115,9 @@ def check_sql(
         The view's columns, in lower case. Any other name (except an alias
         the query defines) is blocked. A table's name or alias used as a
         column (a whole row, ``u::text``) is always blocked.
+    time_columns : set of str
+        The view's timestamp columns, in lower case. In the selected columns
+        and GROUP BY they may only be used by day or coarser.
 
     Raises
     ------
@@ -162,3 +195,15 @@ def check_sql(
                 f"The ID column {column.name} may only be counted, for example "
                 f"COUNT(DISTINCT {column.name})."
             )
+
+    # Every SELECT, subqueries included: an inner one could pass exact times up.
+    for select in query.find_all(exp.Select):
+        group = select.args.get("group")
+        for part in select.expressions + (group.expressions if group else []):
+            for column in part.find_all(exp.Column):
+                if column.name.lower() in time_columns and not is_coarse_time(column):
+                    raise GuardrailError(
+                        f"Use {column.name} by day or coarser: DATE_TRUNC('day', "
+                        f"{column.name}), {column.name}::date, EXTRACT(MONTH FROM "
+                        f"{column.name}), MIN or MAX. Filter on it in WHERE as needed."
+                    )

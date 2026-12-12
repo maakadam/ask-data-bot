@@ -117,6 +117,7 @@ def local_agent(tmp_path, monkeypatch):
             "table_names": {name},
             "columns": {"payment_id", "amount_usd", "method"},
             "id_columns": {"payment_id"},
+            "time_columns": set(),
             "event_column": "payment_date",
         }
     )
@@ -183,6 +184,7 @@ def make_fake_engine(response, queries=("SELECT SUM(amount_usd) FROM payments",)
         "table_names": PAYMENTS,
         "columns": PAYMENT_COLUMNS,
         "id_columns": PAYMENT_IDS,
+        "time_columns": {"payment_date"},
         "event_column": "payment_date",
     }
     agent = FakeAgent(response, queries)
