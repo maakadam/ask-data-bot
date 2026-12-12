@@ -8,10 +8,15 @@ One line each: assumptions not covered by the prompt or docs.
 - The question ID is the first 12 hex characters of a UUID4: short enough to quote, unique enough for the log.
 - The Engine returns its result as text (`EngineResult.result`); the real Engine PR decides how PandasAI's result becomes text.
 - Triage refusals carry an optional `suggestion` (what to offer instead, as in Q5), added after the fixed refusal text.
-- Log lines hold the step, decision and short fields only, not the question text or results; inputs and outputs are added with the real Triage and Engine.
+- Log lines hold the step, decision and short fields only, not the question text or results; inputs and outputs are still deferred: the real Triage logs only its route and view, and a rejected LLM reply only its error type.
 - The thread to reply in is the message's `thread_ts`, or its `ts` if it starts a new thread.
 - The allowed channels come from `SLACK_ALLOWED_CHANNELS`, as comma-separated Slack channel IDs.
-- Until the real Triage and Engine are built, `main.py` uses placeholders: Triage always answers on `payments`, and the Engine returns a fixed text with no numbers, so no made-up figure reaches Slack.
+- Until the real Engine is built, `main.py` uses a placeholder Engine that returns a fixed text with no numbers, so no made-up figure reaches Slack. (Triage was a placeholder too until item 3.)
 - The bot is started with `poetry run python -m ask_data_bot.main` and only answers while that process runs.
 - No check for a mention that Slack delivers twice (for example after a Socket Mode reconnect): it is rare, and the thread would only get a second answer. Revisit if it shows up in the log.
 - `slack_sdk` is imported directly (for `SlackApiError`) without being listed in `pyproject.toml`: slack-bolt is built on it and always installs it.
+- Triage uses `gpt-4.1-mini` (the user's choice), set as `TRIAGE_MODEL` in `main.py` rather than an env var, with a 30-second timeout and 2 retries.
+- View names are the full table names from the knowledge index (`public.payments`, `public.users`), so the reply says "Based on the `public.payments` view".
+- The excluded table in `index.yaml` (`marts.user_revenue_summary`) is left out of the Router prompt: revenue questions go to `public.payments` anyway.
+- Triage assumptions are only how the LLM read an unclear word; dates and periods ("last month") are for the Engine to settle.
+- `V1_NOTES` starts with one note (churn, renewals and plans need `public.subscriptions`), from the first manual test; more are added only when a test question shows a trap.
