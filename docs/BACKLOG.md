@@ -13,7 +13,7 @@ How it's used:
 - When the PR is merged, mark the item done here in the next PR.
 
 Done: graph skeleton with real Intake and Output (PR #4), 1. Review process (PR #6),
-2. Slack Bolt (PR #7).
+2. Slack Bolt (PR #7), 3. Triage (PR #8).
 
 ## 1. Review process
 

@@ -13,12 +13,20 @@ INDEX_PATH = Path(__file__).parent.parent / "knowledge" / "beam" / "index.yaml"
 # The views v1 answers from. Every other table in the index is "not in the bot yet".
 V1_VIEWS = ("public.payments", "public.users")
 
-# Corrections for v1 that the copied index can't carry, one line per known trap.
+# Matching notes the copied index can't carry, one line per known trap.
 # The index's descriptions point churn to public.payments, but churn needs the
-# plan from public.subscriptions, which is a join.
+# plan from public.subscriptions.
 V1_NOTES = (
-    "Churn, churn rate, renewals and plans need public.subscriptions, so they "
-    "are not in the bot yet, even where a description points to public.payments.",
+    "Churn, churn rate, renewals and plans need public.subscriptions, even "
+    "where a description points to public.payments.",
+)
+
+# What v1 answers, in plain words, added to every refusal. Written by hand from
+# the descriptions of the V1_VIEWS; no table names, since it goes to Slack. Not in
+# the Router prompt, so the LLM never sees which tables v1 answers from.
+V1_SUGGESTION = (
+    "You can ask about revenue, payments and payment methods, or signups by "
+    "country or signup device."
 )
 
 
@@ -49,15 +57,16 @@ def load_index(path: Path = INDEX_PATH) -> list[dict]:
     return tables
 
 
-def describe_tables(tables: list[dict], in_bot: bool) -> str:
-    """List the tables in or out of v1, one line each, for the Router prompt.
+def describe_tables(tables: list[dict]) -> str:
+    """List every table, one line each, for the Router prompt.
+
+    The list doesn't say which tables are in v1: the Router only matches the
+    question to tables, and code decides the route.
 
     Parameters
     ----------
     tables : list of dict
         The tables from ``load_index``.
-    in_bot : bool
-        True for the tables v1 answers from, False for the rest.
 
     Returns
     -------
@@ -66,7 +75,6 @@ def describe_tables(tables: list[dict], in_bot: bool) -> str:
     """
     lines = []
     for table in tables:
-        if (table["table"] in V1_VIEWS) == in_bot:
-            description = " ".join(str(table["description"]).split())
-            lines.append(f"- {table['table']}: {description}")
+        description = " ".join(str(table["description"]).split())
+        lines.append(f"- {table['table']}: {description}")
     return "\n".join(lines)
