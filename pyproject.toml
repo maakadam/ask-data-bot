@@ -1,0 +1,19 @@
+[tool.poetry]
+name = "ask-data-bot"
+version = "0.1.0"
+description = "Slackbot that answers questions about company data with PandasAI"
+authors = ["maakadam"]
+readme = "README.md"
+packages = [{ include = "ask_data_bot" }]
+
+[tool.poetry.dependencies]
+python = ">=3.10,<3.12"
+python-dotenv = "^1.2.4"
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^8.0.0"
+ruff = "^0.6.5"
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"
