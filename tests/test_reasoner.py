@@ -67,9 +67,20 @@ def test_result_to_text_keeps_group_labels():
         assert "card" in text and "paypal" in text and "method" in text
 
 
+def test_result_to_text_drops_row_numbers_after_a_sort():
+    # Review F6: a sorted table has a plain index, not a group label.
+    table = pd.DataFrame({"method": ["card", "paypal"], "revenue": [1.0, 2.0]})
+    text = result_to_text(DataFrameResponse(table.sort_values("revenue")))
+    assert "index" not in text
+    assert text.splitlines()[1].split() == ["method", "revenue"]
+
+
 def test_result_to_text_returns_none_when_there_is_no_answer():
     long_table = pd.DataFrame({"n": range(MAX_RESULT_ROWS + 1)})
     assert result_to_text(DataFrameResponse(long_table)) is None
+    # Review F5: no rows (a period with no data).
+    empty_table = pd.DataFrame({"method": [], "revenue": []})
+    assert result_to_text(DataFrameResponse(empty_table)) is None
     # One row, one cell, but too long: glued rows, not an aggregate.
     wide_table = pd.DataFrame({"rows": ["x" * (MAX_TEXT_LENGTH + 1)]})
     assert result_to_text(DataFrameResponse(wide_table)) is None

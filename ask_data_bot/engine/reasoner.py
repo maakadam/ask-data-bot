@@ -154,8 +154,8 @@ def result_to_text(response) -> str | None:
     -------
     str or None
         The text, or ``None`` when there is no answer to post: an error, a
-        chart, a number that isn't finite (NaN from an empty period), or a
-        result too long to be an aggregate.
+        chart, a number that isn't finite (NaN from an empty period), an
+        empty table, or a result too long to be an aggregate.
     """
     if isinstance(response, NumberResponse):
         if not math.isfinite(float(response.value)):
@@ -170,11 +170,13 @@ def result_to_text(response) -> str | None:
         table = response.value
         if isinstance(table, pd.Series):
             table = table.to_frame()
-        # A groupby result keeps its group keys in the index: make them columns.
-        if not isinstance(table.index, pd.RangeIndex):
+        # A groupby result keeps its group keys in a named index: make them
+        # columns. An unnamed index (after a sort, say) is only row numbers.
+        if any(name is not None for name in table.index.names):
             table = table.reset_index()
         text = table.to_string(index=False)
-        if len(table) > MAX_RESULT_ROWS or len(text) > MAX_TEXT_LENGTH:
+        # An empty table is no answer (a period with no data), like a NaN.
+        if table.empty or len(table) > MAX_RESULT_ROWS or len(text) > MAX_TEXT_LENGTH:
             return None
         return f"```\n{text}\n```"
     return None
