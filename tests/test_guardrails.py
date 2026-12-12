@@ -1,0 +1,134 @@
+"""Tests for the Engine guardrails (check_sql). Offline, made-up queries."""
+
+import pytest
+
+from ask_data_bot.engine.guardrails import GuardrailError, check_sql
+
+PAYMENTS = {"payments", "public.payments"}
+PAYMENT_IDS = {"payment_id", "subscription_id"}
+PAYMENT_COLUMNS = PAYMENT_IDS | {"payment_date", "amount_usd", "method"}
+USERS = {"users", "public.users"}
+USER_IDS = {"user_id"}
+USER_COLUMNS = USER_IDS | {"signup_date", "country", "device_type"}
+
+# check_sql's arguments after the query, per view.
+PAYMENTS_VIEW = (PAYMENTS, PAYMENT_IDS, PAYMENT_COLUMNS)
+USERS_VIEW = (USERS, USER_IDS, USER_COLUMNS)
+
+
+@pytest.mark.parametrize(
+    "sql, view",
+    [
+        ("SELECT SUM(amount_usd) FROM payments", PAYMENTS_VIEW),
+        (
+            "SELECT SUM(amount_usd), COUNT(DISTINCT subscription_id) "
+            "FROM public.payments WHERE payment_date >= DATE '2026-08-01'",
+            PAYMENTS_VIEW,
+        ),
+        (
+            "SELECT device_type, COUNT(DISTINCT user_id) AS signups FROM users "
+            "GROUP BY device_type ORDER BY device_type",
+            USERS_VIEW,
+        ),
+        (
+            "SELECT DATE_TRUNC('month', payment_date)::date AS payment_month, "
+            "method, SUM(amount_usd) FROM payments GROUP BY 1, 2 ORDER BY 1, 2",
+            PAYMENTS_VIEW,
+        ),
+        (
+            "SELECT country AS region, COUNT(*) FILTER (WHERE device_type = 'iOS') "
+            "FROM users GROUP BY region",
+            USERS_VIEW,
+        ),
+        (
+            "SELECT COUNT(*) FROM payments WHERE amount_usd > "
+            "(SELECT AVG(amount_usd) FROM payments)",
+            PAYMENTS_VIEW,
+        ),
+        ("SELECT COUNT(*) FROM Payments", PAYMENTS_VIEW),
+        (
+            "SELECT MIN(p.payment_date), MAX(p.amount_usd) FROM payments p "
+            "WHERE p.payment_date < DATE '2026-09-01'",
+            PAYMENTS_VIEW,
+        ),
+        (
+            "SELECT EXTRACT(MONTH FROM signup_date) AS m, COUNT(*) FROM users "
+            "WHERE signup_date >= DATE '2026-09-24' - INTERVAL '30 days' GROUP BY m",
+            USERS_VIEW,
+        ),
+    ],
+)
+def test_check_sql_allows_aggregates_on_the_view(sql, view):
+    check_sql(sql, *view)
+
+
+@pytest.mark.parametrize(
+    "sql, rule",
+    [
+        ("DELETE FROM payments", "SELECT"),
+        ("UPDATE payments SET amount_usd = 0", "SELECT"),
+        ("SELECT COUNT(*) FROM payments; DROP TABLE payments", "one SQL statement"),
+        ("SELECT COUNT(*) FROM public.users", "Only the table"),
+        (
+            "SELECT SUM(p.amount_usd) FROM payments p "
+            "JOIN public.subscriptions s ON s.subscription_id = p.subscription_id",
+            "Only the table",
+        ),
+        (
+            "SELECT COUNT(*) FROM subscriptions, (WITH subscriptions AS "
+            "(SELECT 1 AS x) SELECT x FROM subscriptions) t",
+            "WITH",
+        ),
+        (
+            "SELECT COUNT(*), query_to_xml('select * from subscriptions', true, "
+            "false, '') FROM payments",
+            "standard SQL functions",
+        ),
+        ("SELECT amount_usd, method FROM payments", "Only aggregates"),
+        ("SELECT * FROM payments LIMIT 5", "Only aggregates"),
+        (
+            "SELECT * FROM payments WHERE amount_usd > "
+            "(SELECT AVG(amount_usd) FROM payments) LIMIT 5",
+            "Only aggregates",
+        ),
+        ("SELECT p.*, COUNT(*) OVER () FROM payments p", "WITH or window"),
+        ("SELECT COUNT(*) FROM (SELECT * FROM payments) t", "select \\*"),
+        (
+            "SELECT payment_id, SUM(amount_usd) FROM payments GROUP BY payment_id",
+            "may only be counted",
+        ),
+        (
+            "SELECT subscription_id, SUM(amount_usd) FROM payments "
+            "GROUP BY subscription_id LIMIT 20",
+            "may only be counted",
+        ),
+        ("SELECT ARRAY_AGG(payment_id) FROM payments", "COUNT, SUM, AVG"),
+        ("SELECT FROM WHERE (", "could not be parsed"),
+        # Aggregates that glue single rows into one cell.
+        (
+            "SELECT STRING_AGG(method || amount_usd::text, ',') FROM payments",
+            "COUNT, SUM, AVG",
+        ),
+        ("SELECT ARRAY_AGG(method) FROM payments", "COUNT, SUM, AVG"),
+        # A table alias used as a whole row, IDs and all.
+        ("SELECT STRING_AGG(p::text, ',') FROM payments p", "COUNT, SUM, AVG"),
+        (
+            "SELECT payment_date, MIN(p::text) FROM payments p GROUP BY payment_date",
+            "Unknown column p",
+        ),
+        ("SELECT SUM(amount) FROM payments", "Unknown column amount"),
+        # Today in the database is not the analysis date.
+        (
+            "SELECT COUNT(*) FROM payments "
+            "WHERE payment_date >= CURRENT_DATE - INTERVAL '30 days'",
+            "CURRENT_DATE",
+        ),
+        (
+            "SELECT COUNT(*) FROM payments WHERE payment_date >= NOW() - INTERVAL '1 day'",
+            "CURRENT_DATE",
+        ),
+    ],
+)
+def test_check_sql_blocks_unsafe_queries(sql, rule):
+    with pytest.raises(GuardrailError, match=rule):
+        check_sql(sql, *PAYMENTS_VIEW)
