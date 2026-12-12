@@ -1,73 +1,60 @@
-"""The Router: decides with the LLM whether the bot answers a question.
+"""The Router: decides whether the bot answers a question.
 
-It answers from one v1 view, or refuses with "not in the bot yet" or
-"we don't have that data". The LLM comes in as a parameter, so tests pass a
-fake and stay offline.
+The LLM only matches the question to the tables in the knowledge index. Plain
+code then decides the route: answer from one v1 view, or refuse with "not in
+the bot yet" or "we don't have that data", plus a fixed sentence on what the
+bot can answer. The prompts are Markdown files in ``prompts/``. The LLM comes
+in as a parameter, so tests pass a fake and stay offline.
 """
 
-from typing import Literal
+from pathlib import Path
 
 from pydantic import BaseModel, Field
 
 from ask_data_bot.graph import TriageDecision
 from ask_data_bot.triage.index import (
     V1_NOTES,
+    V1_SUGGESTION,
     V1_VIEWS,
     describe_tables,
     load_index,
 )
 
-PROMPT = """You are the Triage step of a Slackbot that answers questions about \
-company data. Decide whether the bot can answer the question, using only the \
-tables listed below. Never answer with a near match.
-
-Tables in the bot:
-{in_bot}
-
-Tables we have that are not in the bot yet:
-{not_yet}
-
-Notes on what the bot can't answer yet:
-{notes}
-
-Rules:
-- "answer": one table in the bot answers the question on its own, and no note \
-above rules it out. Set view to that table's name exactly as written above.
-- "not_yet": a table that is not in the bot yet has the data, by its \
-description, or the question needs two or more tables together, or a note \
-above says so. Splitting a measure from one table by a column of another table \
-(for example revenue by country) needs two tables.
-- "no_data": no table above has the data, by its description. This is also \
-the route when the bot can't answer and no not-yet table covers it: "not_yet" \
-is never a catch-all.
-- For "not_yet" and "no_data", leave view empty. In suggestion, offer in one \
-short sentence a related question that one table in the bot answers on its \
-own, or leave it empty. Never suggest a question about a table that is not in \
-the bot yet.
-- assumptions: short notes on how you read an unclear word in the question, \
-or an empty list. Don't interpret dates or periods such as "last month": the \
-next step settles those from the data."""
+PROMPTS_DIR = Path(__file__).parent / "prompts"
 
 
 class RouterReply(BaseModel):
     """The reply the LLM must give, enforced by structured output."""
 
-    route: Literal["answer", "not_yet", "no_data"] = Field(
-        description="Whether the bot answers the question, and if not, why not."
+    # Plain strings, not a list of the known names: the model must be able to
+    # name a table outside the index, so decide_route() can catch it.
+    tables: list[str] = Field(
+        description="The tables the question needs, or an empty list."
     )
-    # A plain str, not a list of the v1 views: the model must be able to name
-    # another table, so the check in triage() can catch it.
-    view: str = Field(description="The table to answer from, or empty.")
     assumptions: list[str] = Field(
-        description="How unclear words were read, never dates or periods."
+        description="How words with more than one meaning were read, never "
+        "dates or periods."
     )
-    suggestion: str = Field(
-        description="A question one table in the bot answers instead, or empty."
-    )
+
+
+def load_prompt(name: str) -> str:
+    """Read a prompt template from the ``prompts`` folder.
+
+    Parameters
+    ----------
+    name : str
+        The file name, for example ``"system.md"``.
+
+    Returns
+    -------
+    str
+        The template, with ``{placeholders}`` still in it.
+    """
+    return (PROMPTS_DIR / name).read_text(encoding="utf-8")
 
 
 def build_prompt(tables: list[dict]) -> str:
-    """Fill the Router prompt with the tables from the knowledge index.
+    """Fill the system prompt with the tables from the knowledge index.
 
     Parameters
     ----------
@@ -79,11 +66,45 @@ def build_prompt(tables: list[dict]) -> str:
     str
         The system prompt.
     """
-    return PROMPT.format(
-        in_bot=describe_tables(tables, in_bot=True),
-        not_yet=describe_tables(tables, in_bot=False),
+    return load_prompt("system.md").format(
+        tables=describe_tables(tables),
         notes="\n".join(f"- {note}" for note in V1_NOTES),
     )
+
+
+def decide_route(names: list[str], known: set[str]) -> tuple[str, str]:
+    """Decide the route from the tables the LLM matched.
+
+    Parameters
+    ----------
+    names : list of str
+        The table names from the LLM.
+    known : set of str
+        The table names in the knowledge index.
+
+    Returns
+    -------
+    tuple of (str, str)
+        The route and the view. The view is empty unless the route is
+        ``"answer"``.
+
+    Raises
+    ------
+    ValueError
+        If a name is not in the knowledge index.
+    """
+    unknown = [name for name in names if name not in known]
+    if unknown:
+        raise ValueError(f"Router named tables outside the index: {unknown!r}")
+    distinct = set(names)
+    if not distinct:
+        return "no_data", ""
+    if len(distinct) > 1:
+        return "not_yet", ""
+    view = distinct.pop()
+    if view not in V1_VIEWS:
+        return "not_yet", ""
+    return "answer", view
 
 
 def make_router(llm, tables: list[dict] | None = None):
@@ -101,24 +122,27 @@ def make_router(llm, tables: list[dict] | None = None):
     -------
     callable
         Takes the question and returns a ``TriageDecision``. It raises if the
-        LLM fails or picks a view outside v1; the graph turns that into the
-        couldn't-answer reply.
+        LLM fails or names a table outside the index; the graph turns that
+        into the couldn't-answer reply.
     """
     if tables is None:
         tables = load_index()
+    # Both prompts are read once here, so a missing file fails at startup.
     prompt = build_prompt(tables)
+    request = load_prompt("request.md")
+    known = {table["table"] for table in tables}
     router_llm = llm.with_structured_output(RouterReply)
 
     def triage(question: str) -> TriageDecision:
-        """Ask the LLM whether to answer the question, and from which view."""
-        reply = router_llm.invoke([("system", prompt), ("human", question)])
-        if reply.route == "answer" and reply.view not in V1_VIEWS:
-            raise ValueError(f"Router picked a view outside v1: {reply.view!r}")
+        """Match the question to tables, then decide the route in code."""
+        messages = [("system", prompt), ("human", request.format(question=question))]
+        reply = router_llm.invoke(messages)
+        route, view = decide_route(reply.tables, known)
         return {
-            "route": reply.route,
-            "view": reply.view if reply.route == "answer" else "",
+            "route": route,
+            "view": view,
             "assumptions": list(reply.assumptions),
-            "suggestion": reply.suggestion,
+            "suggestion": "" if route == "answer" else V1_SUGGESTION,
         }
 
     return triage

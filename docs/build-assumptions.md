@@ -19,4 +19,10 @@ One line each: assumptions not covered by the prompt or docs.
 - View names are the full table names from the knowledge index (`public.payments`, `public.users`), so the reply says "Based on the `public.payments` view".
 - The excluded table in `index.yaml` (`marts.user_revenue_summary`) is left out of the Router prompt: revenue questions go to `public.payments` anyway.
 - Triage assumptions are only how the LLM read an unclear word; dates and periods ("last month") are for the Engine to settle.
+- The excluded table in `index.yaml` counts as an unknown name if the LLM returns it, so it ends in the couldn't-answer reply, not "not in the bot yet".
+- A table the LLM names twice counts once (`public.payments` twice is an answer on `public.payments`).
+- Table names from the LLM must match the index exactly; no trimming or case fixes. A near miss ends in the couldn't-answer reply.
+- `V1_SUGGESTION` (the sentence after every refusal) is written by hand from the two v1 table descriptions; update it when `V1_VIEWS` changes. It lives in `triage/index.py`, not in `output/formatter.py`, because item 5 doesn't touch the output; the formatter adds it after the refusal text as before.
+- The prompt examples are made up, and none is one of the manual-test questions or close to one, so the manual check tests matching, not memory.
+- The prompt files are read once when the Router is built, so a missing file stops the bot at startup, not on the first question.
 - `V1_NOTES` starts with one note (churn, renewals and plans need `public.subscriptions`), from the first manual test; more are added only when a test question shows a trap.
