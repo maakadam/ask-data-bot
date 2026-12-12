@@ -1,6 +1,7 @@
 # AGENTS.md
 
 Read PROJECT_CONTEXT.md first. It covers scope, architecture and what is not in v1.
+PROJECT_CONTEXT.md and docs/DECISIONS.md are the only sources for the design. Don't read design notes outside this repo: they are older and have drifted.
 
 ## Working rules
 - Propose a plan in numbered steps, with the why for each. Wait for my OK before editing code.
@@ -35,4 +36,4 @@ Read PROJECT_CONTEXT.md first. It covers scope, architecture and what is not in 
 - Never merge a PR: I review and merge it, with a merge commit (not squash). After the merge, delete the branch locally and on origin.
 - Before deleting a branch, check that its PR shows as merged and its commits are on origin/main.
 - In PowerShell, pass commit messages and PR bodies through a file (`git commit -F`, `gh pr create --body-file`).
-- Record design decisions in docs/DECISIONS.md, in the same PR as the change. For the design's reasons, see ../slackbot-design/DECISIONS.md.
+- Record design decisions in docs/DECISIONS.md, in the same PR as the change.

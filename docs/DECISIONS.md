@@ -1,7 +1,7 @@
 # Decisions
 
 Build choices with their reasons, grouped by component. Updated in the same PR as the change.
-For the design's reasons, see the design repo's `DECISIONS.md`.
+This file and PROJECT_CONTEXT.md are the only sources for the design.
 
 ## Orchestration
 - **LangGraph as a plain graph: one state, a node per subsystem, conditional edges to END for early replies.** The code has the same shape as the design diagram and follows the pattern from data-analyst-agent. The Metrics lane, the retry and the clarify/confirm exits later become new nodes, not a rewrite.
@@ -10,6 +10,9 @@ For the design's reasons, see the design repo's `DECISIONS.md`.
 - **The graph takes its LLM and PandasAI calls as functions (`triage_fn`, `engine_fn`).** The smoke test runs the whole flow offline with fakes.
 - **LangSmith off for now.** It would send questions and Slack user IDs to an outside service. Revisit for evals after v1: the test questions are made up and the results are aggregates.
 
+## Docs
+- **The design lives in this repo only: PROJECT_CONTEXT.md and this file.** The earlier design notes outside the repo have drifted from the build (for example "answer ID"), so they are no longer referenced.
+
 ## Python
 - **Python 3.11 only.** LangGraph 1.x and langchain-openai 1.x need 3.11 or newer, and PandasAI v3 stops at 3.11.
   Considered and dropped: keeping 3.10 with LangGraph 0.6 (two major versions behind, and it resolved to a langchain-core dev pre-release).
@@ -17,6 +20,9 @@ For the design's reasons, see the design repo's `DECISIONS.md`.
 ## Intake
 - **Outside the allowed channels the bot posts nothing.** Development stays in the test channel, and a reply elsewhere would already be a post outside it.
 - **An empty user allowlist lets everyone in an allowed channel ask.** The channel allowlist is the main gate in v1.
+
+## Logging
+- **Question ID, not answer ID.** It is created in Intake when the question arrives, so it tracks the whole flow, blocked and refused questions included.
 
 ## Output
 - **Every reply text, early replies included, comes from templates in `output/formatter.py`.** One place for the wording, and no LLM writes any of it.

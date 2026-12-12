@@ -86,7 +86,7 @@ def test_answer_path(caplog):
     assert "SELECT SUM(amount_usd) FROM payments" in reply
     assert "Last month means August 2026." in reply
     assert "Revenue is cash collected." in reply
-    assert "Answer ID:" in reply
+    assert "Question ID:" in reply
     steps = [record.getMessage() for record in caplog.records]
     for step in ("intake", "triage", "engine", "output"):
         assert any(f"step={step}" in message for message in steps)
@@ -110,7 +110,7 @@ def test_engine_error_becomes_couldnt_answer():
     graph = build(engine_fn=failing_engine)
     reply = answer(graph, make_event(f"<@{BOT}> how much revenue last month?"))
     assert reply.startswith("🔍 I couldn't answer this.")
-    assert "Answer ID:" in reply
+    assert "Question ID:" in reply
 
 
 def test_blocked_empty_message():

@@ -54,7 +54,7 @@ class BotState(TypedDict, total=False):
     """State shared by all nodes. Each node fills in its own keys."""
 
     event: dict
-    answer_id: str
+    question_id: str
     question: str
     user_id: str
     channel_id: str
@@ -113,7 +113,7 @@ def make_graph(
 
     def intake_node(state: BotState) -> dict:
         """Parse the Slack event and apply the Intake guardrails."""
-        answer_id = uuid.uuid4().hex[:12]
+        question_id = uuid.uuid4().hex[:12]
         parsed = parse_event(state["event"])
         reason = check_access_and_length(
             parsed["question"],
@@ -123,21 +123,21 @@ def make_graph(
             allowed_users,
         )
         if reason:
-            log_step(answer_id, "intake", "blocked", reason=reason)
+            log_step(question_id, "intake", "blocked", reason=reason)
             return {
                 **parsed,
-                "answer_id": answer_id,
+                "question_id": question_id,
                 "blocked_reason": reason,
                 "reply": format_blocked(reason),
             }
-        log_step(answer_id, "intake", "pass")
-        return {**parsed, "answer_id": answer_id, "blocked_reason": None}
+        log_step(question_id, "intake", "pass")
+        return {**parsed, "question_id": question_id, "blocked_reason": None}
 
     def triage_node(state: BotState) -> dict:
         """Decide whether to answer the question and from which view."""
         decision = triage_fn(state["question"])
         route = decision["route"]
-        log_step(state["answer_id"], "triage", route, view=decision["view"] or "-")
+        log_step(state["question_id"], "triage", route, view=decision["view"] or "-")
         update = {
             "route": route,
             "view": decision["view"],
@@ -152,9 +152,9 @@ def make_graph(
         try:
             outcome = engine_fn(state["question"], state["view"])
         except Exception as error:  # Any failure becomes "couldn't answer".
-            log_step(state["answer_id"], "engine", "error", error=type(error).__name__)
+            log_step(state["question_id"], "engine", "error", error=type(error).__name__)
             return {"engine_ok": False, "result": "", "query": ""}
-        log_step(state["answer_id"], "engine", "ok" if outcome["ok"] else "no_answer")
+        log_step(state["question_id"], "engine", "ok" if outcome["ok"] else "no_answer")
         return {
             "engine_ok": outcome["ok"],
             "result": outcome["result"],
@@ -170,12 +170,12 @@ def make_graph(
                 state["view"],
                 state["query"],
                 state.get("assumptions", []),
-                state["answer_id"],
+                state["question_id"],
             )
-            log_step(state["answer_id"], "output", "answer")
+            log_step(state["question_id"], "output", "answer")
         else:
-            reply = format_couldnt_answer(state["answer_id"])
-            log_step(state["answer_id"], "output", "couldnt_answer")
+            reply = format_couldnt_answer(state["question_id"])
+            log_step(state["question_id"], "output", "couldnt_answer")
         return {"reply": reply}
 
     workflow = StateGraph(BotState)

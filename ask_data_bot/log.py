@@ -1,11 +1,11 @@
-"""One log line per step, under the answer ID."""
+"""One log line per step, under the question ID."""
 
 import logging
 
 logger = logging.getLogger("ask_data_bot")
 
 
-def log_step(answer_id: str, step: str, decision: str, **details) -> None:
+def log_step(question_id: str, step: str, decision: str, **details) -> None:
     """Write one step's decision to the log.
 
     The timestamp comes from the logging format. Never pass row-level data or
@@ -13,8 +13,8 @@ def log_step(answer_id: str, step: str, decision: str, **details) -> None:
 
     Parameters
     ----------
-    answer_id : str
-        The answer ID that ties all steps of one question together.
+    question_id : str
+        The question ID that ties all steps of one question together.
     step : str
         The step: intake, triage, engine or output.
     decision : str
@@ -23,4 +23,6 @@ def log_step(answer_id: str, step: str, decision: str, **details) -> None:
         Short extra fields, for example the view Triage picked.
     """
     extra = " ".join(f"{key}={value}" for key, value in details.items())
-    logger.info("answer_id=%s step=%s decision=%s %s", answer_id, step, decision, extra)
+    logger.info(
+        "question_id=%s step=%s decision=%s %s", question_id, step, decision, extra
+    )

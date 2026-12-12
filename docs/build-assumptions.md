@@ -4,7 +4,7 @@ One line each: assumptions not covered by the prompt or docs.
 
 - SLACK_SIGNING_SECRET was added because the course asks for it. Socket Mode does not use it, but it is treated as a secret (checked by `scripts/check_credentials.py`) in case the bot moves to an HTTP endpoint.
 - Questions over 500 characters are blocked. No limit was given; 500 fits any real question.
-- The answer ID is the first 12 hex characters of a UUID4: short enough to quote, unique enough for the log.
+- The question ID is the first 12 hex characters of a UUID4: short enough to quote, unique enough for the log.
 - The Engine returns its result as text (`EngineResult.result`); the real Engine PR decides how PandasAI's result becomes text.
 - Triage refusals carry an optional `suggestion` (what to offer instead, as in Q5), added after the fixed refusal text.
 - Log lines hold the step, decision and short fields only, not the question text or results; inputs and outputs are added with the real Triage and Engine.

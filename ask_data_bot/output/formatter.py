@@ -65,7 +65,7 @@ def format_answer(
     view: str,
     query: str,
     assumptions: list[str],
-    answer_id: str,
+    question_id: str,
 ) -> str:
     """Return the final answer, labelled 🔍 (every v1 answer is exploratory).
 
@@ -79,8 +79,8 @@ def format_answer(
         The query that produced the result.
     assumptions : list of str
         Assumptions made on the way, from Triage and the Engine.
-    answer_id : str
-        The answer ID used in the log.
+    question_id : str
+        The question ID used in the log.
 
     Returns
     -------
@@ -97,21 +97,21 @@ def format_answer(
     if assumptions:
         lines.append("*Assumptions:*")
         lines.extend(f"• {item}" for item in assumptions)
-    lines.extend(["*Query:*", f"```{query}```", f"_Answer ID: {answer_id}_"])
+    lines.extend(["*Query:*", f"```{query}```", f"_Question ID: {question_id}_"])
     return "\n".join(lines)
 
 
-def format_couldnt_answer(answer_id: str) -> str:
+def format_couldnt_answer(question_id: str) -> str:
     """Return the reply when the Engine couldn't answer.
 
     Parameters
     ----------
-    answer_id : str
-        The answer ID used in the log.
+    question_id : str
+        The question ID used in the log.
 
     Returns
     -------
     str
         The reply.
     """
-    return f"{COULDNT_ANSWER}\n_Answer ID: {answer_id}_"
+    return f"{COULDNT_ANSWER}\n_Question ID: {question_id}_"
