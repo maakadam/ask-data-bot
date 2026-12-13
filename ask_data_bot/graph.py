@@ -90,7 +90,6 @@ def make_graph(
     triage_fn: TriageFn,
     engine_fn: EngineFn,
     allowed_channels: set[str],
-    allowed_users: set[str],
 ):
     """Build and compile the bot's graph.
 
@@ -104,9 +103,7 @@ def make_graph(
     engine_fn : callable
         Takes the question and the view and returns an ``EngineResult``.
     allowed_channels : set of str
-        Channels the bot answers in.
-    allowed_users : set of str
-        People who may ask. Empty lets everyone in an allowed channel ask.
+        Channels the bot answers in. Everyone in them may ask.
 
     Returns
     -------
@@ -119,11 +116,7 @@ def make_graph(
         question_id = uuid.uuid4().hex[:12]
         parsed = parse_event(state["event"])
         reason = check_access_and_length(
-            parsed["question"],
-            parsed["user_id"],
-            parsed["channel_id"],
-            allowed_channels,
-            allowed_users,
+            parsed["question"], parsed["channel_id"], allowed_channels
         )
         if reason:
             log_step(question_id, "intake", "blocked", reason=reason)

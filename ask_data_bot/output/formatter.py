@@ -6,7 +6,6 @@ No LLM writes any of this text, so a number can't change after it was checked.
 from ask_data_bot.intake.guardrails import MAX_QUESTION_LENGTH
 
 BLOCKED_REPLIES = {
-    "user": "Sorry, you don't have access to this bot yet.",
     "empty": "Ask me a question after the mention, for example: "
     "how much revenue did we make last month?",
     "too_long": f"That message is too long. Please keep the question to at most "

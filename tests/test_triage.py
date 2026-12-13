@@ -265,7 +265,7 @@ def test_unknown_name_from_the_llm_raises():
 
 def build_with_router(llm):
     """Build the graph with the real Router on a fake LLM."""
-    return make_graph(make_router(llm, TABLES), fake_engine, {CHANNEL}, set())
+    return make_graph(make_router(llm, TABLES), fake_engine, {CHANNEL})
 
 
 def test_flow_answer_with_the_router():

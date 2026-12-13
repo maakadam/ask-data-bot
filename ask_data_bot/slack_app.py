@@ -1,4 +1,4 @@
-"""Slack side of the bot: Bolt app, mention handler and allowlists from env vars.
+"""Slack side of the bot: Bolt app, mention handler and the channel allowlist.
 
 Bolt acks each event before the handler runs, so a slow answer never makes
 Slack resend the mention.
