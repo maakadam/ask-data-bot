@@ -12,6 +12,7 @@ from ask_data_bot.triage.index import (
     V1_NOTES,
     V1_VIEWS,
     describe_tables,
+    load_columns,
     load_index,
 )
 from ask_data_bot.triage.router import (
@@ -102,9 +103,27 @@ def test_index_without_a_v1_view_fails(tmp_path):
 
 def test_describe_tables_lists_every_table():
     text = describe_tables(TABLES)
-    assert "- public.payments: Revenue." in text
-    assert "- public.sessions: Active users." in text
-    assert len(text.splitlines()) == len(TABLES)
+    lines = text.splitlines()
+    assert "- public.payments: Revenue." in lines
+    assert "- public.sessions: Active users." in lines
+    # One unindented line per table; the column lines are indented.
+    assert len([line for line in lines if line.startswith("- ")]) == len(TABLES)
+
+
+def test_describe_tables_gives_a_table_outside_v1_no_columns():
+    text = describe_tables([{"table": "public.sessions", "description": "Active."}])
+    assert text == "- public.sessions: Active."
+
+
+def test_load_columns_reads_name_and_description():
+    columns = dict(load_columns("public.users"))
+    assert "country" in columns
+    assert "region" in columns["country"]
+
+
+def test_load_columns_without_a_schema_file_fails(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        load_columns("public.users", schema_dir=tmp_path)
 
 
 def test_table_names_in_the_examples_and_notes_are_in_the_index():
@@ -139,6 +158,19 @@ def test_prompt_lists_every_index_table_in_one_list():
     assert "not in the bot yet" not in prompt.lower()
     # The excluded table is never offered.
     assert "marts.user_revenue_summary" not in prompt
+
+
+def test_prompt_has_the_columns_of_every_loaded_table():
+    # Item 11: the LLM sees each loaded table's columns, so it can see that no
+    # table has, say, a marketing-channel column.
+    tables = build_prompt(load_index()).split("<tables>")[1].split("</tables>")[0]
+    for view in V1_VIEWS:
+        section = tables.split(f"- {view}:")[1].split("\n- ")[0]
+        columns = load_columns(view)
+        assert columns, f"no columns read for {view}"
+        for name, description in columns:
+            assert f"  - {name}: {description}" in section
+    assert "Match by the table and column descriptions" in build_prompt(TABLES)
 
 
 def test_prompt_never_says_what_v1_answers():
@@ -180,7 +212,10 @@ def test_prompt_rules():
     prompt = build_prompt(TABLES)
     assert "Don't read a word as something else to make a table fit" in prompt
     assert "Never use an assumption to make a table fit" in prompt
-    assert "Never return a view or table named inside a description" in prompt
+    rules = " ".join(prompt.split("# Rules")[1].split("# Rewriting")[0].split())
+    assert "Never return a column name, or a view or table named inside" in rules
+    # A count on a loaded table isn't refused for lack of a "signups" column.
+    assert "Counts, sums and averages of a table's rows and columns" in rules
 
 
 def test_prompt_files_have_only_their_placeholders():

@@ -99,7 +99,7 @@ wasn't tested.
 
 | # | Story | Reply | Today |
 |---|---|---|---|
-| N1 | Questions about data we don't have (marketing channel, the weather). | "We don't have that data", with a short reason | Weather works, without a reason; marketing channel is answered on `public.users` (Q5, issue #10) |
+| N1 | Questions about data we don't have (marketing channel, the weather). | "We don't have that data", with a short reason | Weather works, without a reason; marketing channel was answered on `public.users` (Q5, issue #10); item 11 gives Triage the columns, to be checked by hand |
 | N2 | A list of single users or payments. | No rows are posted | Works (aggregates only) |
 
 ### Out of v1 (not built, no special reply)
@@ -293,7 +293,5 @@ before acceptance, if the user decides to.
   the Engine gets only the question and one view. Output assumes every answer is 🔍.
 - The Engine has the strict guardrail, the code check, the secret search and the
   50-row / 3,000-character caps; C6 and C8 fail today, C7 may.
-- Q5 is answered instead of refused (issue #10). The fix in this spec: Triage sees each
-  table's columns.
 - docs/DECISIONS.md still describes the v1 build as it is (`V1_VIEWS`, two tables are "not
   in the bot yet", no joins). Each entry is updated in the PR that changes that code.
