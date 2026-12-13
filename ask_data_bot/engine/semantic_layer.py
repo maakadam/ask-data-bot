@@ -27,7 +27,7 @@ class EngineDataset(TypedDict):
     full view name. ``columns`` are the view's columns, the only ones a query
     may use. ``id_columns`` are the ID columns, which a query may only count.
     ``time_columns`` are the timestamp columns, which a query may only group
-    by day or coarser. ``event_column`` sets the analysis date.
+    by day or coarser.
     """
 
     view: str
@@ -36,7 +36,6 @@ class EngineDataset(TypedDict):
     columns: set[str]
     id_columns: set[str]
     time_columns: set[str]
-    event_column: str
 
 
 def load_schema_file(view: str) -> dict:
@@ -50,8 +49,8 @@ def load_schema_file(view: str) -> dict:
     Returns
     -------
     dict
-        The schema file as a dict, with our own keys (``event_column``, and
-        ``role`` on the columns) still in it.
+        The schema file as a dict, with our own key (``role`` on the columns)
+        still in it.
     """
     path = SCHEMA_DIR / f"{view.split('.')[-1]}.yaml"
     with open(path, encoding="utf-8") as file:
@@ -76,7 +75,7 @@ def load_datasets(connection: dict) -> dict[str, EngineDataset]:
     for view in V1_VIEWS:
         data = load_schema_file(view)
         data["source"]["connection"] = connection
-        # PandasAI ignores the keys it doesn't know (event_column, role).
+        # PandasAI ignores the keys it doesn't know (role).
         schema = SemanticLayerSchema(**data)
         df = SQLDatasetLoader(schema, f"beam/{schema.name}").load()
         # PandasAI puts the first 5 rows of the view in every prompt. An empty
@@ -94,6 +93,5 @@ def load_datasets(connection: dict) -> dict[str, EngineDataset]:
             "time_columns": {
                 c["name"] for c in data["columns"] if c["type"] == "datetime"
             },
-            "event_column": data["event_column"],
         }
     return datasets

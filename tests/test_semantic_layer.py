@@ -34,11 +34,9 @@ def test_load_datasets_builds_one_dataset_per_v1_view():
     assert payments["columns"] == PAYMENT_COLUMNS
     assert payments["id_columns"] == {"payment_id", "subscription_id"}
     assert datasets["public.users"]["columns"] == USER_COLUMNS
-    assert payments["event_column"] == "payment_date"
     assert datasets["public.users"]["id_columns"] == {"user_id"}
     assert payments["time_columns"] == {"payment_date"}
     assert datasets["public.users"]["time_columns"] == {"signup_date"}
-    assert datasets["public.users"]["event_column"] == "signup_date"
 
 
 def test_schema_has_columns_measures_and_no_joins():
