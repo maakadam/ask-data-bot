@@ -31,7 +31,7 @@ def fake_triage(question):
         return {
             "route": "answer",
             "view": "payments",
-            "assumptions": ["Last month means August 2026."],
+            "assumptions": ["Revenue means payments, before refunds."],
             "suggestion": "",
         }
     if "channel" in question:
@@ -59,9 +59,9 @@ def failing_engine(question, view):
     raise RuntimeError("engine failed")
 
 
-def build(engine_fn=fake_engine, allowed_users=frozenset()):
+def build(engine_fn=fake_engine):
     """Build the graph with the fakes and the test channel."""
-    return make_graph(fake_triage, engine_fn, {CHANNEL}, set(allowed_users))
+    return make_graph(fake_triage, engine_fn, {CHANNEL})
 
 
 def test_graph_edges():
@@ -86,9 +86,9 @@ def test_answer_path(caplog):
     assert reply.startswith("🔍")
     assert "$1,234.00" in reply
     assert "SELECT SUM(amount_usd) FROM payments" in reply
-    assert "Last month means August 2026." in reply
+    assert "Revenue means payments, before refunds." in reply
     assert "Revenue is cash collected." in reply
-    assert "Question ID:" in reply
+    assert reply.splitlines()[-1].startswith("_Data up to 2026-09-24 · Question ID: ")
     steps = [record.getMessage() for record in caplog.records]
     for step in ("intake", "triage", "engine", "output"):
         assert any(f"step={step}" in message for message in steps)
@@ -127,11 +127,10 @@ def test_blocked_too_long():
     assert reply.startswith("That message is too long.")
 
 
-def test_blocked_user_not_on_allowlist():
-    """Someone not on the user allowlist is told they have no access."""
-    graph = build(allowed_users={"U000OTHER"})
-    reply = answer(graph, make_event(f"<@{BOT}> how much revenue last month?"))
-    assert reply.startswith("Sorry, you don't have access")
+def test_anyone_in_the_channel_may_ask():
+    """There is no per-user allowlist: any user in the channel gets an answer."""
+    event = make_event(f"<@{BOT}> how much revenue last month?", user="U000OTHER")
+    assert answer(build(), event).startswith("🔍")
 
 
 def test_other_channel_gets_no_reply():
@@ -158,7 +157,7 @@ def failing_triage(question):
 
 def test_triage_error_becomes_couldnt_answer(caplog):
     """A Triage failure still gives a reply and a logged outcome."""
-    graph = make_graph(failing_triage, fake_engine, {CHANNEL}, set())
+    graph = make_graph(failing_triage, fake_engine, {CHANNEL})
     with caplog.at_level(logging.INFO, logger="ask_data_bot"):
         reply = answer(graph, make_event(f"<@{BOT}> how much revenue last month?"))
     assert reply.startswith("🔍 I couldn't answer this.")
@@ -168,7 +167,7 @@ def test_triage_error_becomes_couldnt_answer(caplog):
 def test_unknown_triage_route_becomes_couldnt_answer():
     """A route v1 doesn't know, like clarify, doesn't crash the run."""
     decision = {"route": "clarify", "view": "", "assumptions": [], "suggestion": ""}
-    graph = make_graph(make_triage(decision), fake_engine, {CHANNEL}, set())
+    graph = make_graph(make_triage(decision), fake_engine, {CHANNEL})
     reply = answer(graph, make_event(f"<@{BOT}> how did it go?"))
     assert reply.startswith("🔍 I couldn't answer this.")
 
@@ -182,7 +181,7 @@ def test_answer_without_view_becomes_couldnt_answer():
         calls.append(view)
         return fake_engine(question, view)
 
-    graph = make_graph(make_triage(decision), engine, {CHANNEL}, set())
+    graph = make_graph(make_triage(decision), engine, {CHANNEL})
     reply = answer(graph, make_event(f"<@{BOT}> how much revenue?"))
     assert reply.startswith("🔍 I couldn't answer this.")
     assert calls == []
@@ -231,6 +230,5 @@ def test_only_the_leading_mention_is_removed():
 
 def test_question_length_limit():
     """Exactly 500 characters is allowed, 501 is blocked."""
-    assert check_access_and_length("a" * 500, USER, CHANNEL, {CHANNEL}, set()) is None
-    too_long = check_access_and_length("a" * 501, USER, CHANNEL, {CHANNEL}, set())
-    assert too_long == "too_long"
+    assert check_access_and_length("a" * 500, CHANNEL, {CHANNEL}) is None
+    assert check_access_and_length("a" * 501, CHANNEL, {CHANNEL}) == "too_long"

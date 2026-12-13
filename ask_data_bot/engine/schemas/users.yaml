@@ -3,12 +3,11 @@
 # Left out: the derived dimension and the golden query (signup_month is one
 # DATE_TRUNC away). The description says signups, not any metric: v1 has no joins.
 # No connection here: the Engine adds the read-only login from env vars.
-# event_column and role are ours: PandasAI ignores them, and they never reach
+# role is ours: PandasAI ignores it, and it never reaches
 # its prompt. No double quotes in the description: PandasAI puts it inside a
 # double-quoted attribute.
 
 name: users
-event_column: signup_date
 
 description: |
   One row per Beam user account. Use it for signups, broken down by region (country) or signup device.

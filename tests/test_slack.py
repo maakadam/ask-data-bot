@@ -9,7 +9,7 @@ from slack_sdk.errors import SlackApiError
 
 from ask_data_bot.output.formatter import format_working
 from ask_data_bot.slack_app import handle_mention, parse_allowlist
-from tests.test_graph import CHANNEL, USER, build, make_event
+from tests.test_graph import CHANNEL, build, make_event
 
 
 class FakeClient:
@@ -79,13 +79,12 @@ def test_refusal_posts_working_then_refusal():
     assert client.posts[1]["text"].startswith("We don't have that data.")
 
 
-def test_blocked_user_gets_only_the_blocked_reply():
+def test_blocked_question_gets_only_the_blocked_reply():
     """A blocked question gets its reply, with no "working on it"."""
     client = FakeClient()
-    graph = build(allowed_users={"U000OTHER"})
-    handle_mention(graph, make_event("<@U000BOT> what was revenue?", user=USER), client)
+    handle_mention(build(), make_event("<@U000BOT>"), client)
     assert len(client.posts) == 1
-    assert "don't have access" in client.posts[0]["text"]
+    assert client.posts[0]["text"].startswith("Ask me a question")
 
 
 def test_other_channel_gets_no_posts(caplog):

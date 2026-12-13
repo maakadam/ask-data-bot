@@ -61,8 +61,7 @@ def main() -> None:
     setup_pandasai(ENGINE_MODEL)
     engine_fn = make_engine(load_datasets(read_connection()))
 
-    # No per-user allowlist in v1: everyone in an allowed channel may ask.
-    graph = make_graph(triage_fn, engine_fn, allowed_channels, set())
+    graph = make_graph(triage_fn, engine_fn, allowed_channels)
     app = make_app(graph, os.environ["SLACK_BOT_TOKEN"])
     SocketModeHandler(app, os.environ["SLACK_APP_TOKEN"]).start()
 

@@ -3,12 +3,11 @@
 # Left out: the renewal and churn measures (they need public.subscriptions and a
 # window function), the derived dimensions, the joins and the golden queries.
 # No connection here: the Engine adds the read-only login from env vars.
-# event_column and role are ours: PandasAI ignores them, and they never reach
+# role is ours: PandasAI ignores it, and it never reaches
 # its prompt. No double quotes in the description: PandasAI puts it inside a
 # double-quoted attribute.
 
 name: payments
-event_column: payment_date
 
 description: |
   One row per payment transaction on a subscription. Use it for revenue, paying subscriptions, prices and payment methods.

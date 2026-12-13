@@ -3,8 +3,6 @@
 Offline: no LLM or database calls. All data is made up.
 """
 
-import datetime
-
 import pandas as pd
 import pandasai as pai
 import pytest
@@ -23,7 +21,6 @@ from ask_data_bot.engine.reasoner import (
     GuardedAgent,
     dated_question,
     format_number,
-    last_complete_month,
     make_engine,
     result_to_text,
 )
@@ -99,14 +96,8 @@ def test_result_to_text_returns_none_when_there_is_no_answer():
     assert result_to_text(ChartResponse("exports/charts/chart.png", "")) is None
 
 
-def test_last_complete_month():
-    assert last_complete_month(datetime.date(2026, 9, 24)) == "August 2026"
-    assert last_complete_month(datetime.date(2026, 1, 5)) == "December 2025"
-    assert last_complete_month(datetime.date(2026, 8, 31)) == "July 2026"
-
-
 def test_dated_question_puts_the_date_first():
-    text = dated_question("How much revenue last month?", datetime.date(2026, 9, 24))
+    text = dated_question("How much revenue last month?")
     assert "2026-09-24" in text and "August 2026" in text
     assert text.endswith("Question: How much revenue last month?")
 
@@ -136,7 +127,6 @@ def local_agent(tmp_path, monkeypatch):
             "columns": {"payment_id", "amount_usd", "method"},
             "id_columns": {"payment_id"},
             "time_columns": set(),
-            "event_column": "payment_date",
         }
     )
     return agent, name
@@ -192,14 +182,14 @@ def test_guarded_agent_blocks_a_query_before_it_runs(local_agent):
 
 
 class FakeDataFrame:
-    """Answers the analysis-date query with a made-up date."""
+    """Records any query run on it directly, outside the agent."""
 
     def __init__(self):
         self.queries = []
 
     def execute_sql_query(self, sql):
         self.queries.append(sql)
-        return pd.DataFrame({"analysis_date": [datetime.date(2026, 9, 24)]})
+        return pd.DataFrame()
 
 
 class FakeAgent:
@@ -227,39 +217,32 @@ def make_fake_engine(response, queries=("SELECT SUM(amount_usd) FROM payments",)
         "columns": PAYMENT_COLUMNS,
         "id_columns": PAYMENT_IDS,
         "time_columns": {"payment_date"},
-        "event_column": "payment_date",
     }
     agent = FakeAgent(response, queries)
     engine = make_engine({"public.payments": dataset}, agent_factory=lambda d: agent)
     return engine, df, agent
 
 
-def test_engine_answers_with_result_query_and_assumption():
-    engine, df, agent = make_fake_engine(NumberResponse(1234.0))
+def test_engine_answers_with_result_and_query():
+    engine, _, _ = make_fake_engine(NumberResponse(1234.0))
 
     outcome = engine("How much revenue did we make last month?", "public.payments")
 
     assert outcome["ok"] is True
     assert outcome["result"] == "1,234"
     assert outcome["query"] == "SELECT SUM(amount_usd) FROM payments"
-    assert outcome["assumptions"] == [
-        "The data runs to 2026-09-24, so the last complete month is August 2026."
-    ]
-    assert df.queries == [
-        "SELECT MAX(payment_date)::date AS analysis_date FROM public.payments"
-    ]
-    assert "2026-09-24" in agent.question
-    assert agent.question.endswith("How much revenue did we make last month?")
+    # The analysis date is in the footer, not an assumption.
+    assert outcome["assumptions"] == []
 
 
-def test_engine_looks_up_the_analysis_date_once():
-    engine, df, _ = make_fake_engine(NumberResponse(1234.0))
-    assert len(df.queries) == 1  # at startup, before any question
+def test_engine_gives_the_fixed_analysis_date_without_a_query():
+    engine, df, agent = make_fake_engine(NumberResponse(1234.0))
 
     engine("How much revenue did we make last month?", "public.payments")
-    engine("How much revenue did we make in July?", "public.payments")
 
-    assert len(df.queries) == 1
+    assert "2026-09-24" in agent.question and "August 2026" in agent.question
+    assert agent.question.endswith("How much revenue did we make last month?")
+    assert df.queries == []  # no lookup, at startup or per question
 
 
 def test_engine_returns_not_ok_when_pandasai_gives_up():

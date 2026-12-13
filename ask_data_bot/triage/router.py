@@ -11,6 +11,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
+from ask_data_bot.config import ANALYSIS_DATE, last_complete_month
 from ask_data_bot.graph import TriageDecision
 from ask_data_bot.triage.index import (
     V1_NOTES,
@@ -54,7 +55,7 @@ def load_prompt(name: str) -> str:
 
 
 def build_prompt(tables: list[dict]) -> str:
-    """Fill the system prompt with the tables from the knowledge index.
+    """Fill the system prompt with the analysis date and the index's tables.
 
     Parameters
     ----------
@@ -67,6 +68,8 @@ def build_prompt(tables: list[dict]) -> str:
         The system prompt.
     """
     return load_prompt("system.md").format(
+        analysis_date=ANALYSIS_DATE.isoformat(),
+        last_month=last_complete_month(),
         tables=describe_tables(tables),
         notes="\n".join(f"- {note}" for note in V1_NOTES),
     )

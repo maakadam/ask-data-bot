@@ -1,11 +1,10 @@
 """The Reasoner: PandasAI v3 answers the question on the view Triage picked.
 
 Every query PandasAI writes goes through the Engine guardrails before it runs,
-and runs read-only. The analysis date is looked up in code at startup, not by
-the LLM, so "last month" means the last complete month in the data.
+and runs read-only. The analysis date goes ahead of the question, so "last
+month" means the last complete month in the data.
 """
 
-import datetime
 import logging
 import math
 from numbers import Integral
@@ -20,6 +19,7 @@ from pandasai.core.response import (
 )
 from pandasai_litellm.litellm import LiteLLM
 
+from ask_data_bot.config import ANALYSIS_DATE, last_complete_month
 from ask_data_bot.engine.code_check import check_code, contains_secret
 from ask_data_bot.engine.guardrails import check_sql
 from ask_data_bot.engine.semantic_layer import EngineDataset
@@ -95,44 +95,13 @@ class GuardedAgent(Agent):
         return result
 
 
-def get_analysis_date(dataset: EngineDataset) -> datetime.date:
-    """Look up the last day with data in the view.
-
-    The query is fixed in code from the schema file's ``event_column``, so
-    no LLM is involved. It follows the ``analysis_date`` convention in the
-    knowledge index.
-
-    Parameters
-    ----------
-    dataset : EngineDataset
-        The view.
-
-    Returns
-    -------
-    datetime.date
-        The analysis date.
-    """
-    sql = (
-        f"SELECT MAX({dataset['event_column']})::date AS analysis_date "
-        f"FROM {dataset['view']}"
-    )
-    value = dataset["df"].execute_sql_query(sql).iloc[0, 0]
-    return pd.Timestamp(value).date()
-
-
-def last_complete_month(analysis_date: datetime.date) -> str:
-    """Return the month before the analysis date's month, as "August 2026"."""
-    month_end = analysis_date.replace(day=1) - datetime.timedelta(days=1)
-    return month_end.strftime("%B %Y")
-
-
-def dated_question(question: str, analysis_date: datetime.date) -> str:
+def dated_question(question: str) -> str:
     """Put the analysis date ahead of the question for PandasAI."""
     return (
-        f"The analysis date is {analysis_date.isoformat()}, the last day with "
+        f"The analysis date is {ANALYSIS_DATE.isoformat()}, the last day with "
         "data. Read 'today', 'this month' and 'last month' relative to it, "
         "never CURRENT_DATE or now(). The last complete month is "
-        f"{last_complete_month(analysis_date)}.\n"
+        f"{last_complete_month()}.\n"
         f"Question: {question}"
     )
 
@@ -207,27 +176,14 @@ def make_engine(datasets: dict[str, EngineDataset], agent_factory=GuardedAgent):
         Takes the question and the view and returns an ``EngineResult``. It
         raises for an unknown view or a failed LLM or database call; the
         graph turns that into the couldn't-answer reply.
-
-    Raises
-    ------
-    Exception
-        If a database call fails: each view's analysis date is looked up
-        here, once, so a bad login stops the bot at startup. The data is a
-        fixed snapshot, so the date doesn't change while the bot runs.
     """
-    analysis_dates = {view: get_analysis_date(d) for view, d in datasets.items()}
 
     def engine(question: str, view: str) -> EngineResult:
         """Answer the question on the view, with a fresh agent."""
         dataset = datasets[view]
-        analysis_date = analysis_dates[view]
-        assumptions = [
-            f"The data runs to {analysis_date.isoformat()}, so the last complete "
-            f"month is {last_complete_month(analysis_date)}."
-        ]
         # A fresh agent per question: no memory between questions or threads.
         agent = agent_factory(dataset)
-        response = agent.chat(dated_question(question, analysis_date))
+        response = agent.chat(dated_question(question))
         text = result_to_text(response)
         query = ";\n".join(agent.queries)
         # No query ran: the number didn't come from the database (the
@@ -242,7 +198,8 @@ def make_engine(datasets: dict[str, EngineDataset], agent_factory=GuardedAgent):
             "ok": text is not None,
             "result": text or "",
             "query": query,
-            "assumptions": assumptions,
+            # The analysis date is in the answer's footer, not an assumption.
+            "assumptions": [],
         }
 
     return engine
