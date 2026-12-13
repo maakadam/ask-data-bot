@@ -81,19 +81,25 @@ def has_own_aggregate(projection: exp.Expression, query: exp.Select) -> bool:
 def is_coarse_time(column: exp.Column) -> bool:
     """Say whether a timestamp column is used by day or coarser.
 
-    The nearest wrapper decides: an aggregate (``MIN``, ``MAX``), a cast to
-    date, or ``DATE_TRUNC`` or ``EXTRACT`` with a unit of a day or more.
+    Either the column is the direct argument (brackets aside) of a cast to
+    date, or of ``DATE_TRUNC`` or ``EXTRACT`` with a unit of a day or more;
+    or it sits inside an aggregate (``MIN``, ``MAX``) of the same SELECT.
+    Arithmetic in between doesn't count: it can turn seconds into days, as in
+    ``DATE_TRUNC('day', DATE '2000-01-01' + (signup_date - ...) * 86400)``.
     """
-    node = column.parent
+    parent = column.parent
+    while isinstance(parent, exp.Paren):
+        parent = parent.parent
+    if isinstance(parent, exp.Cast) and parent.to.is_type("date"):
+        return True
+    if isinstance(parent, (exp.TimestampTrunc, exp.DateTrunc)):
+        return parent.text("unit").upper() in COARSE_TIME_UNITS
+    if isinstance(parent, exp.Extract):
+        return parent.this.name.upper() in COARSE_TIME_UNITS
+    node = parent
     while node is not None and not isinstance(node, exp.Select):
         if isinstance(node, exp.AggFunc):
             return True
-        if isinstance(node, exp.Cast) and node.to.is_type("date"):
-            return True
-        if isinstance(node, (exp.TimestampTrunc, exp.DateTrunc)):
-            return node.text("unit").upper() in COARSE_TIME_UNITS
-        if isinstance(node, exp.Extract):
-            return node.this.name.upper() in COARSE_TIME_UNITS
         node = node.parent
     return False
 

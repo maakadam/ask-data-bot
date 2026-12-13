@@ -69,6 +69,8 @@ def test_check_sql_allows_aggregates_on_the_view(sql, view):
         "SELECT DATE_TRUNC('week', signup_date) AS week, COUNT(*) FROM users GROUP BY 1",
         "SELECT EXTRACT(DOW FROM signup_date) AS dow, COUNT(*) FROM users GROUP BY dow",
         "SELECT country, MIN(signup_date), MAX(signup_date) FROM users GROUP BY country",
+        "SELECT (signup_date)::date AS day, COUNT(*) FROM users GROUP BY 1",
+        "SELECT MAX(signup_date + INTERVAL '1 day') FROM users",
         # An alias in another case is the same name in Postgres (review F9).
         "SELECT country AS Region, COUNT(*) FROM users GROUP BY region",
     ],
@@ -87,6 +89,11 @@ def test_check_sql_allows_timestamps_by_day_or_coarser(sql):
         "SELECT DATE_TRUNC('second', signup_date) AS s, COUNT(*) FROM users GROUP BY s",
         "SELECT EXTRACT(EPOCH FROM signup_date) AS e, COUNT(*) FROM users GROUP BY e",
         "SELECT d, COUNT(*) FROM (SELECT signup_date AS d FROM users) t GROUP BY d",
+        # Arithmetic inside the wrapper turns seconds into days (re-review R5).
+        "SELECT DATE_TRUNC('day', TIMESTAMP '2000-01-01' + (signup_date - "
+        "TIMESTAMP '2000-01-01') * 86400) AS d, COUNT(*) FROM users GROUP BY d",
+        "SELECT EXTRACT(DAY FROM (signup_date - TIMESTAMP '2000-01-01') * 86400) "
+        "AS d, COUNT(*) FROM users GROUP BY d",
     ],
 )
 def test_check_sql_blocks_exact_timestamps(sql):
