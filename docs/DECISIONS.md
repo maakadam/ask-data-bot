@@ -1,7 +1,7 @@
 # Decisions
 
 Build choices with their reasons, grouped by component. Updated in the same PR as the change.
-This file and PROJECT_CONTEXT.md are the only sources for the design.
+This file, PROJECT_CONTEXT.md and docs/MVP.md are the only sources for the design.
 
 ## Orchestration
 - **LangGraph as a plain graph: one state, a node per subsystem, conditional edges to END for early replies.** The code has the same shape as the design diagram and follows the pattern from data-analyst-agent. The Metrics lane, the retry and the clarify/confirm exits later become new nodes, not a rewrite.
@@ -11,7 +11,9 @@ This file and PROJECT_CONTEXT.md are the only sources for the design.
 - **LangSmith off for now.** It would send questions and Slack user IDs to an outside service. Revisit for evals after v1: the test questions are made up and the results are aggregates.
 
 ## Docs
-- **The design lives in this repo only: PROJECT_CONTEXT.md and this file.** The earlier design notes outside the repo have drifted from the build (for example "answer ID"), so they are no longer referenced.
+- **The v1 scope is locked in docs/MVP.md: the goal, who tests the bot, user stories, and what each stage does and doesn't do.** The build kept adding limits and hardening that narrowed what the bot could answer. One short file that only changes with the user's OK makes new scope something to argue in. PROJECT_CONTEXT.md keeps the full design and points to it for v1.
+- **v1 is tested only by the user and the graders, so its guardrails are brakes against the LLM's own mistakes, not hardening against an attacker.** Read-only role, one view and aggregates only stay, as simple checks. Rules that only stop a person trying to get round the checks are not added, and a limit that narrows answers without protecting those brakes isn't either. Decided in the MVP review (docs/MVP.md); it applies to later reviews of Triage and the Engine.
+- **The design lives in this repo only: PROJECT_CONTEXT.md, docs/MVP.md and this file.** The earlier design notes outside the repo have drifted from the build (for example "answer ID"), so they are no longer referenced.
 - **The build order lives in docs/BACKLOG.md: one item per PR, each with its goal, what it may touch, what's out of scope and when it's done.** A review of the diff alone can't tell whether a PR did what was planned. With the item, the reviewer checks the changed files against the intent, and scope creep shows up as a change outside "may touch".
   Considered and dropped: GitHub issues (outside the repo, so a review of the local branch can't see them) and the local handover (not committed).
 - **The v2 diagram is a snapshot in `docs/`, as a PNG only.** It shows the full design; PROJECT_CONTEXT.md says what v1 builds. If the design changes, redraw it and replace the PNG.

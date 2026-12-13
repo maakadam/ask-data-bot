@@ -2,12 +2,12 @@
 
 The planned PRs from here to v1, in order. Each item gives a reviewer a scope to compare a PR
 against: the goal, what the PR may touch, what it must not do, and when it's done.
-PROJECT_CONTEXT.md is the design; this file is the build order.
+PROJECT_CONTEXT.md is the full design and docs/MVP.md the v1 scope; this file is the build order.
 
 How it's used:
 
 - A PR description names its item ("Backlog: 2. Slack Bolt").
-- The independent review gets the item and PROJECT_CONTEXT.md along with the branch, and checks
+- The independent review gets the item, PROJECT_CONTEXT.md and docs/MVP.md along with the branch, and checks
   the changed files against them, not just the diff.
 - If a PR needs to go past its item, update the item in the same PR and say why.
 - When the PR is merged, move the item under Done, with its PR number, in the next PR.
@@ -33,10 +33,10 @@ Open items come first, in build order; finished ones are under Done at the end.
 ## 6. Acceptance
 
 - **Branch:** `fix/...` per problem found.
-- **Goal:** v1 is done (see "When v1 is done" in PROJECT_CONTEXT.md).
+- **Goal:** v1 is done (see "When v1 is done" in docs/MVP.md).
 - **May touch:** whatever a failing test question points to, within v1 scope.
-- **Done when:** you ask the five questions in `tests/test-questions.md` in the test channel:
-  1 and 2 are correct, 5 is refused, and 3 and 4 get "not in the bot yet".
+- **Done when:** you ask the five questions in `tests/test-questions.md` in the test channel
+  and the replies match "When v1 is done" in docs/MVP.md.
 
 ## 7. Answer formatting in Output
 
