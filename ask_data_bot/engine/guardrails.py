@@ -6,6 +6,8 @@ or GROUP BY keys, that only counts ID columns, and that groups timestamps by
 day or coarser. The read-only database role is the backstop.
 """
 
+import re
+
 import sqlglot
 from sqlglot import exp
 
@@ -162,11 +164,11 @@ def check_sql(
             raise GuardrailError(
                 "Use only the aggregates COUNT, SUM, AVG, MIN and MAX."
             )
-    words = {
-        literal.this.strip().lower()
-        for literal in query.find_all(exp.Literal)
-        if literal.is_string
-    }
+    # Each word of each string: Postgres also reads 'yesterday 00:00'.
+    words = set()
+    for literal in query.find_all(exp.Literal):
+        if literal.is_string:
+            words |= set(re.findall(r"[a-z]+", literal.this.lower()))
     if query.find(*CURRENT_TIME_FUNCTIONS) or words & CURRENT_TIME_WORDS:
         raise GuardrailError(
             "Don't use CURRENT_DATE, NOW() or 'today': use the analysis date "

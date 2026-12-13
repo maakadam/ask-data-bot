@@ -46,6 +46,12 @@ USERS_VIEW = (USERS, USER_IDS, USER_COLUMNS, {"signup_date"})
             PAYMENTS_VIEW,
         ),
         ("SELECT COUNT(*) FROM Payments", PAYMENTS_VIEW),
+        # Strings with ordinary words (only date words like 'today' are blocked).
+        (
+            "SELECT SUM(amount_usd) FROM payments WHERE method = 'card' "
+            "AND payment_date >= DATE '2026-09-24' - INTERVAL '30 days'",
+            PAYMENTS_VIEW,
+        ),
         (
             "SELECT MIN(p.payment_date), MAX(p.amount_usd) FROM payments p "
             "WHERE p.payment_date < DATE '2026-09-01'",
@@ -217,6 +223,13 @@ def test_check_sql_blocks_grouping_sets(group_by):
             "CURRENT_DATE",
         ),
         ("SELECT COUNT(*) FROM payments WHERE payment_date < ' Now '", "CURRENT_DATE"),
+        # A date word inside a longer string (re-review R10).
+        (
+            "SELECT COUNT(*) FROM payments "
+            "WHERE payment_date >= 'yesterday 00:00'::timestamp",
+            "CURRENT_DATE",
+        ),
+        ("SELECT COUNT(*) FROM payments WHERE payment_date < 'now()'", "CURRENT_DATE"),
     ],
 )
 def test_check_sql_blocks_unsafe_queries(sql, rule):
