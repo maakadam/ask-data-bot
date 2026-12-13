@@ -7,8 +7,8 @@ Where they disagree about v1, this file wins.
 **Change rule:** the v1 scope changes only by editing this file, with the user's OK, in a PR
 of its own or in the PR that needs the change. Anything not listed under "In" is out.
 
-**Status:** Goal, threat model, scope and Intake are settled. User stories are a draft.
-How Triage, the Engine, Metrics and Output do their work is still to be reviewed.
+**Status:** Settled: the goal, threat model, scope, user stories and every stage (Intake,
+Triage, Engine, Metrics, Output).
 
 ## Goal
 
@@ -24,14 +24,14 @@ get better by removing limits that v1 put in.
 | Flow | Intake → Triage → Engine **or** Metrics → Output |
 | Triage paths | Answer or refuse ("we don't have that data") |
 | Exploratory lane (Engine) | PandasAI on the tables Triage picks, joins included, no confirm step. Labelled 🔍 |
-| Verified lane (Metrics) | One stored metric: revenue in the last complete month, no parameters, no LLM. Labelled ✅ |
+| Verified lane (Metrics) | Three stored metrics (total users, total revenue, revenue last month), no parameters, no LLM. Labelled ✅ |
 | Data | Every table in the knowledge index (`index.yaml`), except the one it marks excluded |
 | Thread context | Not used |
 
 **Analysis date:** one date for the whole bot, hard-coded as 2026-09-24, the last day of
 the data snapshot. "Today", "this month" and "last month" are read from it, never from the
 real date; the last complete month is August 2026. Triage, the Engine and Metrics all use
-it, and every answer states it as an assumption. The data is a fixed snapshot, so the date
+it, and every answer states it in its footer. The data is a fixed snapshot, so the date
 only changes if the data does. (A per-table lookup doesn't work across all tables:
 `public.sessions` runs two days past it, and `ml.churn_snapshot` holds one snapshot from
 2026-04-30.)
@@ -48,7 +48,16 @@ From the five questions in [tests/test-questions.md](../tests/test-questions.md)
 - Questions 2, 3 and 4 get correct answers from the exploratory lane, labelled 🔍.
 - Question 5 is refused with "we don't have that data".
 
-This replaces "When v1 is done" in PROJECT_CONTEXT.md.
+Question 1 tests the verified lane: that Triage picks the right metric, and the stored
+query. Questions 2 to 4 test PandasAI.
+
+The manual acceptance test is these five questions only. The eval set (after v1) adds
+near-miss checks for the verified lane, so a Triage that sends every revenue question to
+the metric can't pass:
+
+- "What was revenue by payment method last month?" goes to 🔍, not ✅.
+- "How much revenue did we make in July 2026?" goes to 🔍 (another period).
+- "How many users do we have?" gets ✅ (`total_users`).
 
 ## Who tests it, and which guardrails that needs
 
@@ -64,14 +73,14 @@ to break the bot.
 
 ## User stories
 
-Draft: confirm or change each line. "Today" is what the bot did in the manual Slack tests,
-or what the code does where it wasn't tested.
+"Today" is what the bot did in the manual Slack tests, or what the code does where it
+wasn't tested.
 
 ### The bot can
 
 | # | Story | Today |
 |---|---|---|
-| C1 | As a PM, I ask how much revenue we made last month, and get a ✅ verified total. | Works, but as 🔍 (Q1) |
+| C1 | As a PM, I ask how much revenue we made last month, our total revenue or how many users we have, and get a ✅ verified number. | Last month works, but as 🔍 (Q1); totals not tested |
 | C2 | As a marketer, I ask how many people signed up in a month, split by device or region, and get a small table. | Works for device (Q2); region not tested |
 | C3 | As an analyst, I ask for revenue by payment method in a month, and get a small table. | Works |
 | C4 | As a PM, I ask how many subscriptions paid in a period. | Not tested |
@@ -83,7 +92,7 @@ or what the code does where it wasn't tested.
 | C10 | As a PM, I ask for our trial-to-paid conversion rate, counting only trials that have ended. | "Not in the bot yet" (Q4) |
 | C11 | As an analyst, I ask about subscriptions, plans or churn. | "Not in the bot yet" |
 | C12 | As a marketer, I ask for revenue by region, which needs two tables (a join). | "Not in the bot yet" |
-| C13 | Every answer says which tables it used, what it assumed and the query, and is labelled ✅ (verified lane) or 🔍 "check before sharing" (exploratory lane). | Works for 🔍 |
+| C13 | Every answer says which tables it used and what it assumed, is labelled ✅ (verified lane) or 🔍 "check before sharing" (exploratory lane), and is followed by its query in the thread. | Works for 🔍, with the query in the answer |
 | C14 | As a PM, I see how the bot read my question ("I read this as: …"), so I can tell if it misunderstood me. | Not built |
 
 ### The bot can't, and says so
@@ -97,14 +106,24 @@ or what the code does where it wasn't tested.
 
 - Follow-up questions in a thread: each mention is read on its own, so "and in July?"
   doesn't use the earlier question.
-- Verified metrics other than the one above. Asking back, or the user confirming the
+- Verified metrics other than the three above. Asking back, or the user confirming the
   rewritten question before it runs.
-- Charts.
+- Charts. The first addition after v1: our own fixed code (no LLM) draws a simple chart
+  from the result table, posted with the table.
 - Changing any data.
+
+## Stretch goal
+
+Not needed for v1, and it never holds up acceptance. It may be added as the last build item
+before acceptance, if the user decides to.
+
+- **Block Kit replies:** the answer laid out in Slack blocks, with a "Show query" button
+  (Interactivity on in the Slack app) in place of the second message. Long tables need
+  splitting: a section block holds at most 3,000 characters.
 
 ## Stages
 
-### Intake (settled)
+### Intake
 
 - **In:** the bot answers mentions in the allowed channels only (`SLACK_ALLOWED_CHANNELS`)
   and stays silent elsewhere. It blocks empty questions and questions over 500 characters,
@@ -113,18 +132,18 @@ or what the code does where it wasn't tested.
 - **Out:** a per-user allowlist (to be removed from the code: it is switched off and
   protects nothing). Thread context and follow-ups.
 
-### Triage (to be reviewed)
+### Triage
 
 - **In (from Scope):** matches the question to the tables in the index, and says whether it
-  asks for exactly the one verified metric: total revenue in the last complete month
-  (August 2026), asked as "last month" or by its name. A question with a split, another
+  asks for exactly one of the verified metrics (see Metrics). "Revenue last month" matches
+  whether it is asked as "last month" or as "August 2026". A question with a split, another
   period or any other change goes to the exploratory lane, not the metric.
 - **The LLM recommends, the code checks.** One LLM call returns the tables, the
-  assumptions, whether the question is the verified metric, and a recommended route
+  assumptions, which verified metric the question is (if any), and a recommended route
   (answer or refuse, with a short reason for a refusal). The code doesn't decide the route;
   it checks the recommendation against the brakes: table names must be in the index, an
-  answer needs at least one table, and "verified" holds only for the one metric on
-  `public.payments`. When they disagree, the safer side wins: an answer without tables is
+  answer needs at least one table, and "verified" holds only for a metric ID in the list,
+  with that metric's table. When they disagree, the safer side wins: an answer without tables is
   refused, and a verified route that fails the check goes to the exploratory lane.
 - **Triage rewrites the question.** The same LLM call restates the question precisely: the
   measure, the tables' terms and any split spelled out, and relative periods turned into
@@ -143,8 +162,8 @@ or what the code does where it wasn't tested.
   | `question`: the user's words, unchanged | ✓ | ✓ | ✓ |
   | `rewritten_question` | ✓, given to the Engine | ✓, shown only | empty |
   | `route`: `exploratory`, `verified` or `refuse` | ✓ | ✓ | ✓ |
-  | `tables`: names from the index, checked | one or more | `public.payments` | empty |
-  | `metric`: an ID from a fixed list in code | empty | `revenue_last_month` | empty |
+  | `tables`: names from the index, checked | one or more | the metric's table | empty |
+  | `metric`: an ID from a fixed list in code | empty | for example `revenue_last_month` | empty |
   | `assumptions`: how unclear words were read | ✓, also given to the Engine | ✓ | empty |
   | `reason`: why it was refused | empty | empty | ✓ |
 
@@ -167,15 +186,63 @@ or what the code does where it wasn't tested.
   the `_latest` view the index tells it to read (`ml.churn_snapshot_latest`,
   `ml.trial_snapshot_latest`), so a question we can answer isn't lost to a name check.
 
-### Engine (to be reviewed)
+### Engine
 
-- **In (from Scope):** PandasAI on every table Triage named, joins included.
+- **In:** PandasAI 3.0.0 with gpt-4.1-mini (the model the course uses) on the tables
+  Triage named, joins included: the agent gets one dataframe per table, and the join keys
+  come from the index's `joins` list. A fresh agent per question. It gets the rewritten
+  question, Triage's assumptions and the analysis date, and returns the lane result (🔍).
+- **Schema files for every table.** One hand-written PandasAI schema file per table, as
+  for payments and users today: columns, ID and date columns, measures and notes, from the
+  Beam table files. Their rules match the guardrail below (no "no joins, no WITH" left in
+  them). Q3 and Q4 are only as good as these files.
+- **Brakes kept:**
+  - The read-only database role.
+  - No rows in the LLM prompt (PandasAI's sample of each table stays empty).
+  - An answer only if at least one checked query ran: a number the generated code made up
+    has no query behind it.
+- **The SQL guardrail, simple.** Every query PandasAI writes must be:
+  - one SELECT, on the tables Triage named only;
+  - aggregates only: every output column is an aggregate or a GROUP BY key, and `*` only
+    in `COUNT(*)`;
+  - IDs only counted in the output; in `JOIN … ON` and `WHERE` they may be used freely;
+  - no GROUP BY on a raw timestamp (any truncation or a cast to date is fine, hours
+    included);
+  - no `CURRENT_DATE` or `NOW()`: the analysis date is given.
 
-### Metrics (to be reviewed)
+  Everything else is allowed: WITH, window functions, any aggregate or function. The rules
+  added against an attacker in the item 4 reviews are dropped (ROLLUP, column renames in a
+  table alias, aggregates glued from a subquery, a table used as a row, date words inside
+  strings, TO_CHAR).
+- **No code check and no sandbox.** The blocklist on PandasAI's generated Python
+  (`engine/code_check.py`) and the search for secrets in the answer go; the Docker sandbox
+  (backlog item 8) is out of v1. Accepted risk: someone in the test channel who tries can
+  steer the generated code into reading the bot's secrets. Only the user and the graders
+  ask, and the sandbox is the later fix.
+- **No caps that refuse an answer.**
+  - A table longer than 100 rows is posted cut at 100, with "showing 100 of N rows".
+  - An empty result or a NaN gets its own reply: "No data for that period."
+  - PandasAI is told to answer as a number, text or table, never a chart.
 
-- **In (from Scope):** runs the stored query for revenue in the last complete month.
+### Metrics
 
-### Output (to be reviewed)
+- **In:** three stored metrics, each one fixed SQL query written by hand and checked
+  against the database before it goes in:
+
+  | Metric ID | What it is | Table |
+  |---|---|---|
+  | `total_users` | All user accounts | `public.users` |
+  | `total_revenue` | All revenue to the analysis date | `public.payments` |
+  | `revenue_last_month` | Revenue in the last complete month (August 2026; $97,036, test question 1) | `public.payments` |
+
+- **No LLM and no SQL guardrail.** The guardrail is for queries an LLM writes; these are
+  ours, checked, and run on the read-only role through the same connection as the Engine.
+  The question text never reaches them.
+- **Returns the lane result** with the label ✅ and the stored query as `query`.
+- **Out:** parameters (another month, a split), more metrics. A question that needs them goes
+  to the exploratory lane.
+
+### Output
 
 - **One result shape for both lanes.** The Engine and Metrics return the same fields, so
   Output has one answer template and doesn't need to know which lane ran:
@@ -186,12 +253,37 @@ or what the code does where it wasn't tested.
   | `label`: ✅ or 🔍, set by the lane | 🔍 | ✅ |
   | `result`: the answer | ✓ | ✓ |
   | `query`: the SQL that ran | as PandasAI wrote it | the stored query |
-  | `tables`: the tables the query used | ✓ | `public.payments` |
-  | `assumptions`: the lane's own, such as the analysis date | ✓ | ✓ |
+  | `tables`: the tables the query used | ✓ | the metric's table |
+  | `assumptions`: the lane's own readings | ✓ | ✓ |
 
   Output fills the template from the Triage handoff (question ID, rewritten question,
-  Triage's assumptions) and this result. Which failures get their own reply (for example
-  "no data for that period") is settled in the Engine review.
+  Triage's assumptions) and this result.
+- **The answer, top to bottom:**
+  1. The label: "✅ *Verified:* from a checked, stored query." or "🔍 *Check before
+     sharing:* the AI wrote this query from your question."
+  2. "I read this as: …" (the rewritten question).
+  3. The result.
+  4. "Based on:" the tables.
+  5. The assumptions, if any.
+  6. A short footer: "Data up to 2026-09-24 · Question ID: …". The analysis date is here
+     instead of a line in the assumptions on every answer.
+
+  The query follows as a second message in the same thread ("Query:" and the SQL in a
+  code block), so the answer stays short and the query is one glance away.
+- **Numbers, a small version of backlog item 7:** thousands separators everywhere, table
+  cells included; a single number keeps its label from the query (`revenue_usd: 97,036`);
+  a small number isn't rounded to 0. Percentages are out.
+- **Other replies:**
+  - Refusal: "We don't have that data: {reason}", or without a reason "We don't have
+    that data."
+  - "No data for that period." for an empty result.
+  - A table cut at 100 rows says "showing 100 of N rows".
+  - Couldn't answer: "I couldn't answer this. Try rephrasing, or ask the analytics team."
+- **Unchanged:** the blocked replies, "Working on it…", escaping text for Slack, plain
+  Slack text.
+- **Out:** the runtime assumptions list (PROJECT_CONTEXT, Key inputs and outputs). The
+  assumptions show in each reply; tracking which ones keep coming back is left to the eval
+  traces after v1.
 
 ## Gaps between this spec and the build
 
@@ -200,7 +292,8 @@ or what the code does where it wasn't tested.
 - No Metrics lane and no ✅ label.
 - Triage's code decides the route, there is no rewritten question or refusal reason, and
   the Engine gets only the question and one view. Output assumes every answer is 🔍.
-- C6 and C8 fail today; C7 may. To be settled in the Engine review.
+- The Engine has the strict guardrail, the code check, the secret search and the
+  50-row / 3,000-character caps; C6 and C8 fail today, C7 may.
 - Q5 is answered instead of refused (issue #10). The fix in this spec: Triage sees each
   table's columns.
 - docs/DECISIONS.md still describes the v1 build as it is (`V1_VIEWS`, two tables are "not
