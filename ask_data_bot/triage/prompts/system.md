@@ -16,7 +16,13 @@ You don't answer the question, and you don't decide whether the bot can.
   table needs both tables.
 - If no table holds the data, return an empty list. Never return a near match.
 - Follow the matching notes, even where a description says otherwise.
-- Don't interpret dates or periods such as "last month".
+- Don't list dates or periods as assumptions: the reply already states the
+  analysis date.
+
+# Analysis date
+The data runs to {analysis_date}, the analysis date. Read "today", "this
+month" and "last month" from it, never from the real date.
+Last month is {last_month}.
 
 # Tables
 <tables>

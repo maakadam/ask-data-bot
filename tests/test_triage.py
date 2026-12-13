@@ -148,8 +148,17 @@ def test_prompt_rules():
 
 def test_prompt_files_have_only_their_placeholders():
     # str.format would fail on any other brace in the files.
-    load_prompt("system.md").format(tables="", notes="")
+    load_prompt("system.md").format(
+        analysis_date="", last_month="", tables="", notes=""
+    )
     load_prompt("request.md").format(question="")
+
+
+def test_prompt_has_the_analysis_date():
+    prompt = build_prompt(TABLES)
+    section = prompt.split("# Analysis date")[1].split("# Tables")[0]
+    assert "2026-09-24" in section
+    assert "Last month is August 2026." in section
 
 
 def test_question_goes_in_the_user_message_not_the_prompt():
