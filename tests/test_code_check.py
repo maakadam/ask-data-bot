@@ -34,6 +34,10 @@ def test_check_code_allows_a_variable_named_query_and_f_strings():
     check_code('query = "SELECT COUNT(*) FROM users"\nx = f"{query} {1:,}"')
 
 
+def test_check_code_allows_print():
+    check_code("print(df)")
+
+
 @pytest.mark.parametrize(
     "code, rule",
     [
@@ -66,6 +70,12 @@ def test_check_code_allows_a_variable_named_query_and_f_strings():
         ("x = np.loadtxt('.env')", "use loadtxt"),
         ("df.to_csv('ask_data_bot/main.py')", "use to_csv"),
         ("plt.savefig('x.png')", "use savefig"),
+        # More file readers and writers (R6).
+        ("x = np.fromregex('.env', 'x', [('a', 'S9')])", "use fromregex"),
+        ("x = np.lib.format.open_memmap('.env')", "use open_memmap"),
+        ("x = np.lib", "use lib"),
+        ("x = plt.gcf().canvas", "use canvas"),
+        ("fig.print_png('x.png')", "use print_png"),
         ("x = (", "could not be parsed"),
     ],
 )

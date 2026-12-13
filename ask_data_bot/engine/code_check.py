@@ -34,7 +34,8 @@ BLOCKED_NAMES = {
     "environ", "getenv", "putenv", "system", "popen", "connection", "password",
     # Files
     "HDFStore", "ExcelFile", "ExcelWriter", "DataSource", "memmap", "savefig",
-    "imread", "imsave", "tofile", "fromfile", "genfromtxt",
+    "imread", "imsave", "tofile", "fromfile", "genfromtxt", "fromregex",
+    "open_memmap", "lib", "canvas",
 }  # fmt: skip
 
 # Attributes that read a string built at run time as code or as attribute
@@ -42,8 +43,9 @@ BLOCKED_NAMES = {
 # a variable named query is fine.
 BLOCKED_ATTRIBUTES = {"format", "format_map", "query", "eval"}
 
-# Prefixes of functions that read or write files (read_csv, load, to_csv).
-BLOCKED_PREFIXES = ("read_", "load", "save", "to_")
+# Prefixes of functions that read or write files (read_csv, load, to_csv,
+# a figure canvas' print_png).
+BLOCKED_PREFIXES = ("read_", "load", "save", "to_", "print_")
 
 # The to_ functions that only convert, without a file.
 ALLOWED_TO = {
