@@ -100,6 +100,9 @@ def test_check_sql_allows_timestamps_by_day_or_coarser(sql):
         "TIMESTAMP '2000-01-01') * 86400) AS d, COUNT(*) FROM users GROUP BY d",
         "SELECT EXTRACT(DAY FROM (signup_date - TIMESTAMP '2000-01-01') * 86400) "
         "AS d, COUNT(*) FROM users GROUP BY d",
+        # Kept blocked; the schema Rules name what works instead (re-review R8).
+        "SELECT TO_CHAR(signup_date, 'YYYY-MM') AS m, COUNT(*) FROM users GROUP BY 1",
+        "SELECT DATE(signup_date) AS d, COUNT(*) FROM users GROUP BY 1",
     ],
 )
 def test_check_sql_blocks_exact_timestamps(sql):

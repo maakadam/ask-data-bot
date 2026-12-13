@@ -64,6 +64,13 @@ def test_schema_has_columns_measures_and_no_joins():
     assert "renewal" not in schema.description
 
 
+def test_schema_descriptions_say_how_to_group_timestamps():
+    # Re-review R8: TO_CHAR and DATE() are blocked, so the prompt names what works.
+    for dataset in load_datasets(FAKE_CONNECTION).values():
+        description = dataset["df"].schema.description
+        assert "DATE_TRUNC" in description and "TO_CHAR" in description
+
+
 def test_schema_descriptions_have_no_double_quotes():
     # PandasAI puts the description inside a double-quoted attribute.
     for dataset in load_datasets(FAKE_CONNECTION).values():

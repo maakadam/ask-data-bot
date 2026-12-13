@@ -18,6 +18,7 @@ description: |
   Rules:
   - A period includes its start and excludes its end: payment_date >= start AND payment_date < end.
   - Query only this table, and return only aggregates: no joins, no WITH, no window functions, no single rows. IDs may only be counted.
+  - Use payment_date by day or coarser, straight in the function: DATE_TRUNC('day' or 'month', payment_date), payment_date::date, EXTRACT(MONTH FROM payment_date), MIN or MAX. TO_CHAR and DATE() are blocked.
   Notes:
   - Monthly revenue jumps in March 2026 because of the price rise from $10 to $12, not because of more subscribers.
   - Annual plans are charged $100 up front, so annual revenue arrives in lumps rather than spread over the year.
