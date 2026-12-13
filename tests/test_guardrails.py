@@ -163,6 +163,12 @@ def test_check_sql_blocks_exact_timestamps(sql):
         ("SELECT MIN(payments::text) FROM payments", "payments is a table"),
         ("SELECT MIN(t::text) FROM (SELECT method FROM payments) t", "t is a table"),
         ("SELECT SUM(amount) FROM payments", "Unknown column amount"),
+        # A column list on a table alias renames an ID column (re-review R3).
+        (
+            "SELECT method, SUM(amount_usd) FROM payments AS p(method, amount_usd) "
+            "GROUP BY method",
+            "rename columns",
+        ),
         # A row-level column glued to a subquery's aggregate (review F2).
         (
             "SELECT method || ' ' || amount_usd::text || "
