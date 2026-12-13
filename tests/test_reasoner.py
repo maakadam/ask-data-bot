@@ -226,7 +226,9 @@ def make_fake_engine(response, queries=("SELECT SUM(amount_usd) FROM payments",)
 def test_engine_answers_with_result_and_query():
     engine, _, _ = make_fake_engine(NumberResponse(1234.0))
 
-    outcome = engine("How much revenue did we make last month?", "public.payments")
+    outcome = engine(
+        "How much revenue did we make last month?", ["public.payments"], []
+    )
 
     assert outcome["ok"] is True
     assert outcome["result"] == "1,234"
@@ -238,7 +240,7 @@ def test_engine_answers_with_result_and_query():
 def test_engine_gives_the_fixed_analysis_date_without_a_query():
     engine, df, agent = make_fake_engine(NumberResponse(1234.0))
 
-    engine("How much revenue did we make last month?", "public.payments")
+    engine("How much revenue did we make last month?", ["public.payments"], [])
 
     assert "2026-09-24" in agent.question and "August 2026" in agent.question
     assert agent.question.endswith("How much revenue did we make last month?")
@@ -248,7 +250,9 @@ def test_engine_gives_the_fixed_analysis_date_without_a_query():
 def test_engine_returns_not_ok_when_pandasai_gives_up():
     engine, _, _ = make_fake_engine(ErrorResponse())
 
-    outcome = engine("How much revenue did we make last month?", "public.payments")
+    outcome = engine(
+        "How much revenue did we make last month?", ["public.payments"], []
+    )
 
     assert outcome["ok"] is False
     assert outcome["result"] == ""
@@ -258,7 +262,9 @@ def test_engine_returns_not_ok_when_no_query_ran():
     # A number the generated code made up, or read from the prompt's sample rows.
     engine, _, _ = make_fake_engine(NumberResponse(1234), queries=())
 
-    outcome = engine("How much revenue did we make last month?", "public.payments")
+    outcome = engine(
+        "How much revenue did we make last month?", ["public.payments"], []
+    )
 
     assert outcome["ok"] is False
     assert outcome["query"] == ""
@@ -280,7 +286,7 @@ def test_engine_never_posts_a_secret(monkeypatch, response, queries):
     monkeypatch.setenv("SLACK_BOT_TOKEN", "made-up-slack-secret")
     engine, _, _ = make_fake_engine(response, queries)
 
-    outcome = engine("How many payments?", "public.payments")
+    outcome = engine("How many payments?", ["public.payments"], [])
 
     assert outcome["ok"] is False
     assert outcome["result"] == "" and outcome["query"] == ""
@@ -290,4 +296,35 @@ def test_engine_raises_for_a_view_outside_v1():
     engine, _, _ = make_fake_engine(NumberResponse(1))
 
     with pytest.raises(KeyError):
-        engine("How many sessions?", "public.sessions")
+        engine("How many sessions?", ["public.sessions"], [])
+
+
+@pytest.mark.parametrize("tables", [[], ["public.payments", "public.users"]])
+def test_engine_raises_for_other_than_one_table(tables):
+    # One table per question until backlog item 17; Triage refuses the rest.
+    engine, _, agent = make_fake_engine(NumberResponse(1))
+
+    with pytest.raises(ValueError):
+        engine("How much revenue by country?", tables, [])
+    assert agent.question is None
+
+
+def test_engine_gets_the_rewritten_question_and_triage_assumptions():
+    engine, _, agent = make_fake_engine(NumberResponse(1234.0))
+
+    engine(
+        "Total revenue in August 2026.",
+        ["public.payments"],
+        ["Revenue means payments, before refunds."],
+    )
+
+    assert "- Revenue means payments, before refunds." in agent.question
+    assert agent.question.endswith("Question: Total revenue in August 2026.")
+
+
+def test_engine_question_has_no_assumptions_line_without_assumptions():
+    engine, _, agent = make_fake_engine(NumberResponse(1234.0))
+
+    engine("Total revenue in August 2026.", ["public.payments"], [])
+
+    assert "assumptions" not in agent.question

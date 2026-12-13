@@ -13,11 +13,7 @@ BLOCKED_REPLIES = {
     f"{MAX_QUESTION_LENGTH} characters.",
 }
 
-REFUSAL_REPLIES = {
-    "no_data": "We don't have that data.",
-    "not_yet": "That data isn't in the bot yet. For now I can answer questions "
-    "about payments and signups.",
-}
+REFUSAL = "We don't have that data."
 
 COULDNT_ANSWER = "🔍 I couldn't answer this. Try rephrasing, or ask in #analytics."
 
@@ -71,30 +67,30 @@ def format_working() -> str:
     return WORKING_ON_IT
 
 
-def format_refusal(route: str, suggestion: str = "") -> str:
-    """Return the early reply when Triage refuses a question.
+def format_refusal(reason: str = "") -> str:
+    """Return the reply when Triage refuses a question.
 
     Parameters
     ----------
-    route : str
-        ``"no_data"`` or ``"not_yet"``.
-    suggestion : str, optional
-        What the bot can offer instead, from Triage.
+    reason : str, optional
+        Why it was refused, from Triage. The LLM writes most reasons, so it
+        is escaped.
 
     Returns
     -------
     str
-        The reply.
+        "We don't have that data: {reason}", or the fixed sentence without a
+        reason.
     """
-    reply = REFUSAL_REPLIES[route]
-    if suggestion:
-        reply = f"{reply} {escape_slack(suggestion)}"
-    return reply
+    reason = reason.strip()
+    if not reason:
+        return REFUSAL
+    return f"We don't have that data: {escape_slack(reason)}"
 
 
 def format_answer(
     result: str,
-    view: str,
+    tables: list[str],
     query: str,
     assumptions: list[str],
     question_id: str,
@@ -105,8 +101,8 @@ def format_answer(
     ----------
     result : str
         The result from the Engine, already as text.
-    view : str
-        The semantic layer view the answer is based on.
+    tables : list of str
+        The tables the answer is based on.
     query : str
         The query that produced the result.
     assumptions : list of str
@@ -124,7 +120,7 @@ def format_answer(
         "",
         escape_slack(result),
         "",
-        f"*Based on:* the `{escape_slack(view)}` view.",
+        "*Based on:* " + ", ".join(f"`{escape_slack(name)}`" for name in tables),
     ]
     if assumptions:
         lines.append("*Assumptions:*")

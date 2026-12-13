@@ -21,17 +21,19 @@ from ask_data_bot.output.formatter import (
 
 
 class TriageDecision(TypedDict):
-    """What Triage decided about a question.
+    """What Triage hands on about a question (docs/MVP.md, Triage).
 
-    ``route`` is ``"answer"``, ``"no_data"`` or ``"not_yet"``. ``view`` is the
-    semantic layer view for an answer, empty for a refusal. ``suggestion`` is
-    what to offer instead of a refused question, and may be empty.
+    ``route`` is ``"exploratory"`` or ``"refuse"``. ``tables`` are the checked
+    table names, empty for a refusal. ``rewritten_question`` is the question
+    restated for the Engine, empty for a refusal. ``reason`` is why it was
+    refused, and may be empty.
     """
 
     route: str
-    view: str
+    tables: list[str]
+    rewritten_question: str
     assumptions: list[str]
-    suggestion: str
+    reason: str
 
 
 class EngineResult(TypedDict):
@@ -47,10 +49,11 @@ class EngineResult(TypedDict):
 
 
 # The routes Triage may return. Anything else is treated as a Triage error.
-TRIAGE_ROUTES = ("answer", "no_data", "not_yet")
+TRIAGE_ROUTES = ("exploratory", "refuse")
 
 TriageFn = Callable[[str], TriageDecision]
-EngineFn = Callable[[str, str], EngineResult]
+# Takes the rewritten question, the tables and Triage's assumptions.
+EngineFn = Callable[[str, list[str], list[str]], EngineResult]
 
 
 class BotState(TypedDict, total=False):
@@ -63,7 +66,8 @@ class BotState(TypedDict, total=False):
     thread_ts: str
     blocked_reason: str | None
     route: str
-    view: str
+    tables: list[str]
+    rewritten_question: str
     assumptions: list[str]
     engine_ok: bool
     result: str
@@ -80,7 +84,7 @@ def route_after_intake(state: BotState) -> str:
 
 def route_after_triage(state: BotState) -> str:
     """Go to the Engine for an answer, otherwise end with the refusal."""
-    if state.get("route") == "answer":
+    if state.get("route") == "exploratory":
         return "engine"
     return "end"
 
@@ -100,7 +104,8 @@ def make_graph(
     triage_fn : callable
         Takes the question and returns a ``TriageDecision``.
     engine_fn : callable
-        Takes the question and the view and returns an ``EngineResult``.
+        Takes the rewritten question, the tables and Triage's assumptions,
+        and returns an ``EngineResult``.
     allowed_channels : set of str
         Channels the bot answers in. Everyone in them may ask.
 
@@ -129,7 +134,7 @@ def make_graph(
         return {**parsed, "question_id": question_id, "blocked_reason": None}
 
     def triage_node(state: BotState) -> dict:
-        """Decide whether to answer the question and from which view.
+        """Decide whether to answer the question and from which tables.
 
         A failed call or a decision the graph can't use ends the run with the
         "couldn't answer" reply, so every question gets a reply and a logged
@@ -139,25 +144,36 @@ def make_graph(
         try:
             decision = triage_fn(state["question"])
             route = decision["route"]
-            view = decision["view"]
+            tables = list(decision["tables"])
+            rewritten = str(decision["rewritten_question"])
             assumptions = list(decision["assumptions"])
-            suggestion = decision["suggestion"]
+            reason = str(decision["reason"])
         except Exception as error:  # Any failure becomes "couldn't answer".
             log_step(question_id, "triage", "error", error=type(error).__name__)
             return {"route": "error", "reply": format_couldnt_answer(question_id)}
-        if route not in TRIAGE_ROUTES or (route == "answer" and not view):
+        if route not in TRIAGE_ROUTES or (
+            route == "exploratory" and not (tables and rewritten)
+        ):
             log_step(question_id, "triage", "error", error="invalid_decision")
             return {"route": "error", "reply": format_couldnt_answer(question_id)}
-        log_step(question_id, "triage", route, view=view or "-")
-        update = {"route": route, "view": view, "assumptions": assumptions}
-        if route != "answer":
-            update["reply"] = format_refusal(route, suggestion)
-        return update
+        log_step(question_id, "triage", route, tables=",".join(tables) or "-")
+        if route == "refuse":
+            return {"route": route, "tables": [], "reply": format_refusal(reason)}
+        return {
+            "route": route,
+            "tables": tables,
+            "rewritten_question": rewritten,
+            "assumptions": assumptions,
+        }
 
     def engine_node(state: BotState) -> dict:
-        """Run the question on the view Triage picked."""
+        """Run the rewritten question on the tables Triage named."""
         try:
-            outcome = engine_fn(state["question"], state["view"])
+            outcome = engine_fn(
+                state["rewritten_question"],
+                state["tables"],
+                state.get("assumptions", []),
+            )
             update = {
                 "engine_ok": bool(outcome["ok"]),
                 "result": str(outcome["result"]),
@@ -178,7 +194,7 @@ def make_graph(
         if state.get("engine_ok"):
             reply = format_answer(
                 state["result"],
-                state["view"],
+                state["tables"],
                 state["query"],
                 state.get("assumptions", []),
                 state["question_id"],

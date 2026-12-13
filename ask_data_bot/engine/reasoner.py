@@ -1,8 +1,9 @@
-"""The Reasoner: PandasAI v3 answers the question on the view Triage picked.
+"""The Reasoner: PandasAI v3 answers the question on the table Triage named.
 
-Every query PandasAI writes goes through the Engine guardrails before it runs,
-and runs read-only. The analysis date goes ahead of the question, so "last
-month" means the last complete month in the data.
+It gets Triage's rewritten question and assumptions. Every query PandasAI
+writes goes through the Engine guardrails before it runs, and runs read-only.
+The analysis date goes ahead of the question, so "last month" means the last
+complete month in the data.
 """
 
 import logging
@@ -95,15 +96,32 @@ class GuardedAgent(Agent):
         return result
 
 
-def dated_question(question: str) -> str:
-    """Put the analysis date ahead of the question for PandasAI."""
-    return (
+def dated_question(question: str, assumptions: list[str] = ()) -> str:
+    """Put the analysis date and Triage's assumptions ahead of the question.
+
+    Parameters
+    ----------
+    question : str
+        The question as Triage rewrote it.
+    assumptions : list of str, optional
+        How Triage read unclear words; the answer follows the same readings.
+
+    Returns
+    -------
+    str
+        The text PandasAI gets.
+    """
+    lines = [
         f"The analysis date is {ANALYSIS_DATE.isoformat()}, the last day with "
         "data. Read 'today', 'this month' and 'last month' relative to it, "
         "never CURRENT_DATE or now(). The last complete month is "
-        f"{last_complete_month()}.\n"
-        f"Question: {question}"
-    )
+        f"{last_complete_month()}."
+    ]
+    if assumptions:
+        lines.append("Read the question with these assumptions:")
+        lines.extend(f"- {item}" for item in assumptions)
+    lines.append(f"Question: {question}")
+    return "\n".join(lines)
 
 
 def format_number(value) -> str:
@@ -173,17 +191,24 @@ def make_engine(datasets: dict[str, EngineDataset], agent_factory=GuardedAgent):
     Returns
     -------
     callable
-        Takes the question and the view and returns an ``EngineResult``. It
-        raises for an unknown view or a failed LLM or database call; the
-        graph turns that into the couldn't-answer reply.
+        Takes the rewritten question, the tables and Triage's assumptions,
+        and returns an ``EngineResult``. It raises for more than one table, a
+        table not loaded or a failed LLM or database call; the graph turns
+        that into the couldn't-answer reply.
     """
 
-    def engine(question: str, view: str) -> EngineResult:
-        """Answer the question on the view, with a fresh agent."""
-        dataset = datasets[view]
+    def engine(
+        question: str, tables: list[str], assumptions: list[str]
+    ) -> EngineResult:
+        """Answer the question on the one table, with a fresh agent."""
+        # One table per question until backlog item 17 (joins); Triage's
+        # code refuses more, so this is only a backstop.
+        if len(tables) != 1:
+            raise ValueError(f"The Engine reads one table, got {tables!r}")
+        dataset = datasets[tables[0]]
         # A fresh agent per question: no memory between questions or threads.
         agent = agent_factory(dataset)
-        response = agent.chat(dated_question(question))
+        response = agent.chat(dated_question(question, assumptions))
         text = result_to_text(response)
         query = ";\n".join(agent.queries)
         # No query ran: the number didn't come from the database (the
