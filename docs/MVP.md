@@ -293,7 +293,5 @@ before acceptance, if the user decides to.
   the Engine gets only the question and one view. Output assumes every answer is 🔍.
 - The Engine has the strict guardrail, the code check, the secret search and the
   50-row / 3,000-character caps; C6 and C8 fail today, C7 may.
-- Q5 is answered instead of refused (issue #10). The fix in this spec: Triage sees each
-  table's columns.
 - docs/DECISIONS.md still describes the v1 build as it is (`V1_VIEWS`, two tables are "not
   in the bot yet", no joins). Each entry is updated in the PR that changes that code.

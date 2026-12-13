@@ -46,3 +46,5 @@ One line each: assumptions not covered by the prompt or docs.
 - The refusal reason is trimmed, and a blank one gives the fixed "We don't have that data."; reasons and the rewritten question are not logged, only the route and the table names.
 - Until item 12, the "Based on" line lists the tables Triage named, each in code format, in place of the one view.
 - Until item 12 adds "I read this as: …", the Engine answers the rewritten question but the reply doesn't show it: a rewrite that reads a period differently is not visible to the asker (independent review of item 10; the answer template is item 12's scope).
+- Item 11: only the tables in `V1_VIEWS` list their columns in the Triage prompt, since only they have schema files; the other index tables keep their description alone until item 16 loads them, and the prompt tells the LLM to match those by description. The column lines show the name and description only, not the type or the `role` key.
+- Item 11: the Triage prompt's Germany example became "signups from the US", because the `country` column's description now says a single country such as Germany can't be answered.
