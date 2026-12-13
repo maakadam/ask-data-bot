@@ -14,30 +14,25 @@ They ask a question in plain words in Slack and get the answer in the thread. A 
 
 ## System scope
 
-### Full design and v1
+### Full design
 
-| Part | Full design | v1 (MVP) |
-|---|---|---|
-| Flow | Intake → Triage → Engine **or** Metrics → Output | Intake → Triage → Engine → Output |
-| Triage paths | Answer, ask back, refuse | Answer or refuse |
-| Exploratory lane (Engine) | PandasAI with the semantic layer, after the user confirms what will be counted | PandasAI on the one view Triage picks, no confirm step |
-| Verified lane (Metrics) | Stored query for a defined metric, no LLM | Not built |
-| Data | All semantic layer views, with joins | Payments and users only, no joins |
-| Thread context | Used | Not used |
-| Labels | ✅ verified or 🔍 "check before sharing" | Always 🔍 |
+This file describes the full design. What v1 (the MVP) builds of it, the user stories and
+when v1 is done are in [docs/MVP.md](docs/MVP.md).
 
-In v1, every question outside payments and users is refused. The refusal says either
-"we don't have that data" or "not in the bot yet".
-
-### Roadmap
-
-- **v2:** adds sessions and trials data.
-- **After v2:** the stored-query (verified) lane, joins and the confirm step.
+| Part | Full design |
+|---|---|
+| Flow | Intake → Triage → Engine **or** Metrics → Output |
+| Triage paths | Answer, ask back, refuse |
+| Exploratory lane (Engine) | PandasAI with the semantic layer, after the user confirms what will be counted |
+| Verified lane (Metrics) | Stored query for a defined metric, no LLM |
+| Data | All semantic layer views, with joins |
+| Thread context | Used |
+| Labels | ✅ verified or 🔍 "check before sharing" |
 
 ### Always blocked by guardrails
 
 These are hard safety rules, not choices about scope. The guardrails block them in every
-version, v1 included:
+version:
 
 - **No writes to the database.** The database is reached through read-only access.
 - **No personal data in answers.** Only aggregates are returned.
@@ -47,31 +42,22 @@ version, v1 included:
 The Intake, Engine and Metrics guardrails enforce these rules, together with the read-only
 database access.
 
-### When v1 is done
-
-v1 is done when, from the questions in [tests/test-questions.md](tests/test-questions.md):
-
-- questions 1 and 2 get correct answers,
-- question 5 is correctly refused,
-- questions 3 and 4 get "not in the bot yet".
-
 ## Architecture summary
 
 Diagram: [docs/slackbot-system-design-v2.png](docs/slackbot-system-design-v2.png). It shows the full design.
 
-| # | Subsystem | Components | Package | In v1 |
-|---|---|---|---|---|
-| 1 | Intake | Input parser, guardrails | `ask_data_bot/intake` | Yes |
-| 2 | Triage | Router, knowledge index | `ask_data_bot/triage` | Yes (answer or refuse) |
-| 3a | Engine (exploratory) | Reasoner (PandasAI), semantic layer, guardrails | `ask_data_bot/engine` | Yes (no confirm step) |
-| 3b | Metrics (verified) | Metric runner, guardrails | `ask_data_bot/verified` | No |
-| 4 | Output (Responder in the diagram) | Output formatter | `ask_data_bot/output` | Yes |
+| # | Subsystem | Components | Package |
+|---|---|---|---|
+| 1 | Intake | Input parser, guardrails | `ask_data_bot/intake` |
+| 2 | Triage | Router, knowledge index | `ask_data_bot/triage` |
+| 3a | Engine (exploratory) | Reasoner (PandasAI), semantic layer, guardrails | `ask_data_bot/engine` |
+| 3b | Metrics (verified) | Metric runner, guardrails | `ask_data_bot/verified` |
+| 4 | Output (Responder in the diagram) | Output formatter | `ask_data_bot/output` |
 
 How they work together:
 
 1. **Intake** reads the Slack mention and its thread. Its guardrails block people without
-   access and messages that are empty or too long. In v1, access means being in an allowed
-   channel: there is no per-user allowlist.
+   access and messages that are empty or too long.
 2. **Triage** checks the question against a short index of the data we have, using the LLM
    for the decision. It answers, asks back or refuses. For an answer it picks the data
    source and tags the question exploratory or verified.
@@ -95,8 +81,7 @@ under one question ID.
 
 **Inputs**
 
-- The Slack mention and its thread: the question, who asked it, and the thread context
-  (thread context is not used in v1).
+- The Slack mention and its thread: the question, who asked it, and the thread context.
 - The knowledge index: the short list of the data we have, used by Triage.
 - The semantic layer views and definitions, used by the Engine.
 - Stored queries for defined metrics, used by Metrics (later).
@@ -128,6 +113,5 @@ under one question ID.
   arrives to the reply, blocked and refused ones included.
 - **One simple assumptions list.** Reviewing it shows which silent choices keep coming back,
   so the semantic layer and prompts can be tightened.
-- **A small v1.** Two tables, one lane and everything labelled 🔍 keep the first version
-  easy to test against the five test questions before more data and the verified lane are
-  added.
+- **Every version works end to end and grows by adding.** The first version has the whole
+  flow in a simple form; later versions add parts rather than removing limits.
