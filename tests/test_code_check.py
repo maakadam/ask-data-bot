@@ -48,6 +48,8 @@ def test_check_code_allows_typical_pandas_code():
         ("x = __import__('os')", "use __import__"),
         ("x = execute_sql_query.__self__", "use __self__"),
         ("x = '{0.__class__}'.format(1)", "__"),
+        # A class pattern reads attributes by name (re-review R1).
+        ("match pd:\n    case object(io=x):\n        pass", "match statements"),
         # Files and other connections.
         ("df = pd.read_csv('.env')", "use read_csv"),
         ("df = pd.read_sql('SELECT 1', 'postgresql://')", "use read_sql"),

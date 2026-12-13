@@ -85,7 +85,8 @@ def check_code(code: str) -> None:
     ------
     GuardrailError
         If the code imports a module other than pandas, numpy, datetime or
-        math, or uses a blocked name or attribute, or a string with ``__``
+        math, uses a ``match`` statement, a blocked name or attribute, or a
+        string with ``__``
         (a format string can reach attributes by name, as in
         ``"{0.__class__}"``).
     """
@@ -94,6 +95,10 @@ def check_code(code: str) -> None:
     except SyntaxError as error:
         raise GuardrailError("The code could not be parsed.") from error
     for node in ast.walk(tree):
+        # A class pattern (case object(io=x)) reads attributes by name, with
+        # no attribute node for the checks below to see.
+        if isinstance(node, ast.Match):
+            raise GuardrailError("Don't use match statements.")
         if isinstance(node, ast.Import):
             modules = [alias.name for alias in node.names]
         elif isinstance(node, ast.ImportFrom):
