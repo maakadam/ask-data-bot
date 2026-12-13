@@ -10,60 +10,9 @@ How it's used:
 - The independent review gets the item and PROJECT_CONTEXT.md along with the branch, and checks
   the changed files against them, not just the diff.
 - If a PR needs to go past its item, update the item in the same PR and say why.
-- When the PR is merged, mark the item done here in the next PR.
+- When the PR is merged, move the item under Done, with its PR number, in the next PR.
 
-Done: graph skeleton with real Intake and Output (PR #4), 1. Review process (PR #6),
-2. Slack Bolt (PR #7), 3. Triage (PR #8), 5. Triage routing in code (PR #9).
-
-## 1. Review process
-
-- **Branch:** `repo/review-process`
-- **Goal:** reviews check a PR against its backlog item, and skip the lock file.
-- **May touch:** `.gitattributes`, AGENTS.md (Git section), docs/DECISIONS.md.
-- **Out of scope:** code, tests, dependencies, a custom review skill.
-- **Done when:**
-  - `poetry.lock` shows as one line in `git diff --stat`.
-  - AGENTS.md says: before pushing a PR that changes `ask_data_bot/`, `tests/` or `scripts/`,
-    run an independent review of the branch with its backlog item and PROJECT_CONTEXT.md,
-    check each finding, fix the confirmed ones and list the rest with the reason in the PR.
-  - `poetry check --lock` is part of "Before every push".
-
-## 2. Slack Bolt
-
-- **Branch:** `feature/slack-bolt`
-- **Goal:** a mention in the test channel reaches the graph and gets a reply in the thread.
-- **May touch:** `ask_data_bot/main.py`, a new Slack module, `.env.example`, `pyproject.toml`
-  and `poetry.lock` (slack-bolt, after a confirm), tests. Also `output/formatter.py`, for the
-  "working on it…" template: every reply text comes from there (docs/DECISIONS.md, Output).
-  And PROJECT_CONTEXT.md, the Intake line, after the per-user allowlist was cut.
-- **Out of scope:** real Triage and Engine (the fakes stay), thread context, HTTP mode, a
-  per-user allowlist (cut while building: the channel allowlist is enough for v1, and a list
-  of people would get in the way of testers).
-- **Done when:**
-  - Socket Mode with tokens from env vars; the allowed channels come from an env var.
-  - The mention is acked at once, and "working on it…" is posted only after Intake lets the
-    question through (outside the allowed channels the bot posts nothing).
-  - The final reply goes in the same thread.
-  - Offline tests with a fake Slack client; the smoke test still passes.
-  - You check by hand in the test channel that a mention gets the fake reply.
-
-## 3. Triage
-
-- **Branch:** `feature/triage`
-- **Goal:** the real Router decides answer or refuse from a knowledge index.
-- **May touch:** `ask_data_bot/triage/`, `main.py` (to pass the real `triage_fn`),
-  `pyproject.toml` and `poetry.lock` (langchain-openai and PyYAML, after a confirm), tests.
-  Also `ask_data_bot/knowledge/beam/`: the index is copied from ai-analyst-start, in a folder
-  of its own so the Engine can use the same knowledge files (decided while building).
-- **Out of scope:** ask back, confirm, thread context, the verified tag doing anything.
-- **Done when:**
-  - The index lists payments and users as answerable, its other tables (sessions, trials,
-    subscriptions and the snapshot and mart tables) as "not in the bot yet", and anything else
-    as "we don't have that data". Widened while building: the copied index has more tables
-    than sessions and trials, and PROJECT_CONTEXT.md says data we have is "not in the bot yet".
-  - The Router returns a `TriageDecision` that `graph.py` already accepts; a bad LLM reply
-    ends in the couldn't-answer reply (existing safety net).
-  - Offline tests with a fake LLM cover the three outcomes.
+Open items come first, in build order; finished ones are under Done at the end.
 
 ## 4. Engine
 
@@ -80,26 +29,6 @@ Done: graph skeleton with real Intake and Output (PR #4), 1. Review process (PR 
   - Guardrails: one semantic layer view, SELECT only, aggregates only (no personal data).
   - Returns an `EngineResult` with the result, the query and the assumptions.
   - Offline tests with a fake PandasAI; no database or LLM calls.
-
-## 5. Triage routing in code
-
-- **Branch:** `refactor/triage-routing`
-- **Goal:** the LLM only matches the question to tables in the knowledge index; plain code
-  decides the route. Added after the item 3 manual test: with the routing rules in the prompt,
-  each fix moved another question (question 3 went to `public.users` as "users with an
-  account", question 5 stayed "not in the bot yet" instead of "we don't have that data").
-  Before Acceptance, because with the real Engine question 3 would post a wrong number.
-- **May touch:** `ask_data_bot/triage/`, tests.
-- **Out of scope:** changes to `TriageDecision`, `graph.py` or the output; ask back; joins.
-- **Done when:**
-  - The LLM returns the tables a question needs (empty when no table has the data), plus
-    assumptions and a suggestion.
-  - Code decides: no tables is "we don't have that data", two or more tables or one outside
-    v1 is "not in the bot yet", one v1 table is an answer on that view, an unknown name ends
-    in the couldn't-answer reply.
-  - Offline tests cover each of those rules.
-  - You check by hand in the test channel: the five test questions route as in Acceptance,
-    plus churn and revenue by country (not yet) and revenue by payment method (answer).
 
 ## 6. Acceptance
 
@@ -146,3 +75,78 @@ Done: graph skeleton with real Intake and Output (PR #4), 1. Review process (PR 
   - The bot still answers questions 1 and 2 correctly (manual check).
   - Offline tests with a fake sandbox; no Docker in the test run.
   - Decide whether `code_check.py` stays as a first filter or goes.
+
+## Done
+
+Kept as they were planned, so a PR can still be compared with its item.
+Before the backlog: graph skeleton with real Intake and Output (PR #4).
+
+### 1. Review process (PR #6)
+
+- **Branch:** `repo/review-process`
+- **Goal:** reviews check a PR against its backlog item, and skip the lock file.
+- **May touch:** `.gitattributes`, AGENTS.md (Git section), docs/DECISIONS.md.
+- **Out of scope:** code, tests, dependencies, a custom review skill.
+- **Done when:**
+  - `poetry.lock` shows as one line in `git diff --stat`.
+  - AGENTS.md says: before pushing a PR that changes `ask_data_bot/`, `tests/` or `scripts/`,
+    run an independent review of the branch with its backlog item and PROJECT_CONTEXT.md,
+    check each finding, fix the confirmed ones and list the rest with the reason in the PR.
+  - `poetry check --lock` is part of "Before every push".
+
+### 2. Slack Bolt (PR #7)
+
+- **Branch:** `feature/slack-bolt`
+- **Goal:** a mention in the test channel reaches the graph and gets a reply in the thread.
+- **May touch:** `ask_data_bot/main.py`, a new Slack module, `.env.example`, `pyproject.toml`
+  and `poetry.lock` (slack-bolt, after a confirm), tests. Also `output/formatter.py`, for the
+  "working on it…" template: every reply text comes from there (docs/DECISIONS.md, Output).
+  And PROJECT_CONTEXT.md, the Intake line, after the per-user allowlist was cut.
+- **Out of scope:** real Triage and Engine (the fakes stay), thread context, HTTP mode, a
+  per-user allowlist (cut while building: the channel allowlist is enough for v1, and a list
+  of people would get in the way of testers).
+- **Done when:**
+  - Socket Mode with tokens from env vars; the allowed channels come from an env var.
+  - The mention is acked at once, and "working on it…" is posted only after Intake lets the
+    question through (outside the allowed channels the bot posts nothing).
+  - The final reply goes in the same thread.
+  - Offline tests with a fake Slack client; the smoke test still passes.
+  - You check by hand in the test channel that a mention gets the fake reply.
+
+### 3. Triage (PR #8)
+
+- **Branch:** `feature/triage`
+- **Goal:** the real Router decides answer or refuse from a knowledge index.
+- **May touch:** `ask_data_bot/triage/`, `main.py` (to pass the real `triage_fn`),
+  `pyproject.toml` and `poetry.lock` (langchain-openai and PyYAML, after a confirm), tests.
+  Also `ask_data_bot/knowledge/beam/`: the index is copied from ai-analyst-start, in a folder
+  of its own so the Engine can use the same knowledge files (decided while building).
+- **Out of scope:** ask back, confirm, thread context, the verified tag doing anything.
+- **Done when:**
+  - The index lists payments and users as answerable, its other tables (sessions, trials,
+    subscriptions and the snapshot and mart tables) as "not in the bot yet", and anything else
+    as "we don't have that data". Widened while building: the copied index has more tables
+    than sessions and trials, and PROJECT_CONTEXT.md says data we have is "not in the bot yet".
+  - The Router returns a `TriageDecision` that `graph.py` already accepts; a bad LLM reply
+    ends in the couldn't-answer reply (existing safety net).
+  - Offline tests with a fake LLM cover the three outcomes.
+
+### 5. Triage routing in code (PR #9)
+
+- **Branch:** `refactor/triage-routing`
+- **Goal:** the LLM only matches the question to tables in the knowledge index; plain code
+  decides the route. Added after the item 3 manual test: with the routing rules in the prompt,
+  each fix moved another question (question 3 went to `public.users` as "users with an
+  account", question 5 stayed "not in the bot yet" instead of "we don't have that data").
+  Before Acceptance, because with the real Engine question 3 would post a wrong number.
+- **May touch:** `ask_data_bot/triage/`, tests.
+- **Out of scope:** changes to `TriageDecision`, `graph.py` or the output; ask back; joins.
+- **Done when:**
+  - The LLM returns the tables a question needs (empty when no table has the data), plus
+    assumptions and a suggestion.
+  - Code decides: no tables is "we don't have that data", two or more tables or one outside
+    v1 is "not in the bot yet", one v1 table is an answer on that view, an unknown name ends
+    in the couldn't-answer reply.
+  - Offline tests cover each of those rules.
+  - You check by hand in the test channel: the five test questions route as in Acceptance,
+    plus churn and revenue by country (not yet) and revenue by payment method (answer).
