@@ -26,6 +26,7 @@ BLOCKED_NAMES = {
     # Builtins
     "eval", "exec", "compile", "open", "input", "breakpoint", "help", "exit",
     "quit", "getattr", "setattr", "delattr", "globals", "locals", "vars", "dir",
+    "chr",
     # Modules reachable as attributes
     "os", "sys", "io", "subprocess", "shutil", "socket", "pathlib", "builtins",
     "importlib", "ctypes", "ctypeslib", "f2py",
@@ -35,6 +36,11 @@ BLOCKED_NAMES = {
     "HDFStore", "ExcelFile", "ExcelWriter", "DataSource", "memmap", "savefig",
     "imread", "imsave", "tofile", "fromfile", "genfromtxt",
 }  # fmt: skip
+
+# Attributes that read a string built at run time as code or as attribute
+# names: "{0.__class__}".format(1), df.query("@pd.io..."). Only as attributes:
+# a variable named query is fine.
+BLOCKED_ATTRIBUTES = {"format", "format_map", "query", "eval"}
 
 # Prefixes of functions that read or write files (read_csv, load, to_csv).
 BLOCKED_PREFIXES = ("read_", "load", "save", "to_")
@@ -116,6 +122,11 @@ def check_code(code: str) -> None:
         if isinstance(node, ast.Name):
             check_name(node.id)
         elif isinstance(node, ast.Attribute):
+            if node.attr in BLOCKED_ATTRIBUTES:
+                raise GuardrailError(
+                    f"Don't use .{node.attr}: use f-strings and plain pandas "
+                    "filters."
+                )
             check_name(node.attr)
         elif isinstance(node, ast.alias) and node.asname:
             check_name(node.asname)

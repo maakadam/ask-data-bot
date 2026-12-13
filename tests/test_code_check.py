@@ -30,6 +30,10 @@ def test_check_code_allows_typical_pandas_code():
     check_code(TYPICAL_CODE)
 
 
+def test_check_code_allows_a_variable_named_query_and_f_strings():
+    check_code('query = "SELECT COUNT(*) FROM users"\nx = f"{query} {1:,}"')
+
+
 @pytest.mark.parametrize(
     "code, rule",
     [
@@ -47,9 +51,15 @@ def test_check_code_allows_typical_pandas_code():
         ("x = getattr(pd, 'io')", "use getattr"),
         ("x = __import__('os')", "use __import__"),
         ("x = execute_sql_query.__self__", "use __self__"),
-        ("x = '{0.__class__}'.format(1)", "__"),
+        ("x = '{0.__class__}'", "__"),
         # A class pattern reads attributes by name (re-review R1).
         ("match pd:\n    case object(io=x):\n        pass", "match statements"),
+        # Strings built at run time, read as attribute names or code (R2).
+        ("x = ('{0.' + '_' * 2 + 'class' + '_' * 2 + '}').format(1)", "use .format"),
+        ("x = '{0}'.format_map(d)", "use .format_map"),
+        ("df = df.query('@pd.io.common')", "use .query"),
+        ("df = df.eval('a + b')", "use .eval"),
+        ("x = chr(95) * 2", "use chr"),
         # Files and other connections.
         ("df = pd.read_csv('.env')", "use read_csv"),
         ("df = pd.read_sql('SELECT 1', 'postgresql://')", "use read_sql"),
