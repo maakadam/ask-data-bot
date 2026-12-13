@@ -11,7 +11,10 @@ For each question:
 You don't answer the question. Code checks your recommendation.
 
 # Rules
-- Match by the table descriptions under Tables only.
+- Match by the table and column descriptions under Tables only.
+- Some tables list their columns. If the question needs data that none of
+  those columns hold, the table doesn't hold it. For a table without a
+  column list, match by its description.
 - Match a table only if its description covers what the question asks about.
   Don't read a word as something else to make a table fit: if a word needs a
   new meaning, no table holds the data.
@@ -60,10 +63,10 @@ tables: ["public.payments", "public.subscriptions"]
 route: exploratory
 rewritten_question: Total revenue by subscription plan, April to June 2026.
 
-Question: How many signups came from Germany?
+Question: How many signups came from the US?
 tables: ["public.users"]
 route: exploratory
-rewritten_question: Number of signups with country Germany, all time.
+rewritten_question: Number of signups with country US, all time.
 
 Question: What's the average session length?
 tables: ["public.sessions"]
