@@ -278,14 +278,19 @@ def test_temporary_reasons_name_no_table():
         (["marts.user_revenue_summary"], "exploratory"),
         (["ml.trial_snapshot_latest"], "exploratory"),
         (["public.payments", "x"], "exploratory"),
-        (["public.weather"], "refuse"),
     ],
 )
-def test_unknown_name_raises(names, route):
+def test_unknown_name_in_an_answer_raises(names, route):
     bad = RouterReply(**reply(tables=names, route=route))
     known = {table["table"] for table in load_index()}
     with pytest.raises(ValueError):
         check_route(bad, known)
+
+
+def test_refusal_with_an_unknown_name_is_still_a_refusal():
+    # The safer side wins: the refusal and its reason go through.
+    result = check(tables=["public.weather"], route="refuse", reason="no weather.")
+    assert result == ("refuse", [], "no weather.")
 
 
 def test_llm_route_outside_the_two_fails():

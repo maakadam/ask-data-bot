@@ -40,8 +40,9 @@ One line each: assumptions not covered by the prompt or docs.
 - `sqlglot` is imported directly by the guardrails without being listed in `pyproject.toml`: pandasai depends on it and pins its version.
 - PandasAI creates an empty `exports/charts/` folder when an agent starts; it is in `.gitignore`.
 - `V1_NOTES` is empty since item 10 (the churn note went); a note is added only when a test question shows a trap.
-- A table name from the LLM outside the index still ends in the couldn't-answer reply, not a refusal: it is a bad LLM reply, and "we don't have that data" would be wrong for data we have under another name. Item 10 says only "else refuse".
+- In an answer, a table name from the LLM outside the index still ends in the couldn't-answer reply, not a refusal (a refusal goes through whatever tables come with it): it is a bad LLM reply, and "we don't have that data" would be wrong for data we have under another name. Item 10 says only "else refuse".
 - An answer whose rewritten question is empty goes to the Engine with the user's own words, not to the couldn't-answer reply.
-- The temporary rule's refusal reasons are "the bot can't read that table yet." and "the bot can't combine several tables in one question yet.", after "We don't have that data: ". No wording was given.
+- The temporary rule's refusal reasons are "the bot can't answer questions on this data yet." and "the bot can't yet combine these kinds of data in one question.", after "We don't have that data: ". No wording was given. The LLM's reason is asked for as a lower-case phrase that follows the same prefix.
 - The refusal reason is trimmed, and a blank one gives the fixed "We don't have that data."; reasons and the rewritten question are not logged, only the route and the table names.
 - Until item 12, the "Based on" line lists the tables Triage named, each in code format, in place of the one view.
+- Until item 12 adds "I read this as: …", the Engine answers the rewritten question but the reply doesn't show it: a rewrite that reads a period differently is not visible to the asker (independent review of item 10; the answer template is item 12's scope).

@@ -34,8 +34,9 @@ You don't answer the question. Code checks your recommendation.
   didn't ask for.
 
 # Refusal reason
-- One short sentence in plain words on what data is missing. It may say what
-  we have instead, from the table descriptions.
+- A short phrase in plain words on what data is missing. The reply puts it
+  after "We don't have that data: ", so start in lower case and don't repeat
+  that. It may say what we have instead, from the table descriptions.
 - Never name a table in the reason: it goes to the user.
 
 # Analysis date
@@ -72,7 +73,7 @@ rewritten_question: Average session length, all time.
 Question: How many support tickets did we close last week?
 tables: []
 route: refuse
-reason: We have no data on support tickets.
+reason: there is no support ticket data.
 
 # Output Contract
 - tables: the table names, following the rules.

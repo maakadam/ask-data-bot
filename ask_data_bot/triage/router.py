@@ -27,8 +27,8 @@ PROMPTS_DIR = Path(__file__).parent / "prompts"
 # Refusal reasons for the temporary rule in docs/BACKLOG.md: the Engine reads
 # only V1_VIEWS (until item 16), one table per question (until item 17). The
 # reply puts them after "We don't have that data: ".
-REASON_NOT_LOADED = "the bot can't read that table yet."
-REASON_SEVERAL_TABLES = "the bot can't combine several tables in one question yet."
+REASON_NOT_LOADED = "the bot can't answer questions on this data yet."
+REASON_SEVERAL_TABLES = "the bot can't yet combine these kinds of data in one question."
 
 
 class RouterReply(BaseModel):
@@ -113,14 +113,15 @@ def check_route(reply: RouterReply, known: set[str]) -> tuple[str, list[str], st
     Raises
     ------
     ValueError
-        If a table name is not in the knowledge index: a bad LLM reply, which
-        the graph turns into the couldn't-answer reply.
+        If an answer names a table outside the knowledge index: a bad LLM
+        reply, which the graph turns into the couldn't-answer reply.
     """
+    # A refusal wins whatever tables came with it: the safer side.
+    if reply.route == "refuse":
+        return "refuse", [], reply.reason.strip()
     unknown = [name for name in reply.tables if name not in known]
     if unknown:
         raise ValueError(f"Router named tables outside the index: {unknown!r}")
-    if reply.route == "refuse":
-        return "refuse", [], reply.reason.strip()
     # Keep the order the LLM gave, without repeats.
     tables = list(dict.fromkeys(reply.tables))
     if not tables:

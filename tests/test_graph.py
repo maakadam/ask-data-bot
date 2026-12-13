@@ -49,7 +49,7 @@ def fake_triage(question):
             "reason": "",
         }
     if "channel" in question:
-        return refusal("We have no marketing channel data, only signup region.")
+        return refusal("there is no marketing channel data, only signup region.")
     return refusal()
 
 
@@ -108,7 +108,7 @@ def test_refusal_with_a_reason():
     reply = answer(build(), make_event(f"<@{BOT}> which marketing channel works best?"))
     assert reply == (
         "We don't have that data: "
-        "We have no marketing channel data, only signup region."
+        "there is no marketing channel data, only signup region."
     )
 
 

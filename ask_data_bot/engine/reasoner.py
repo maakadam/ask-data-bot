@@ -96,7 +96,7 @@ class GuardedAgent(Agent):
         return result
 
 
-def dated_question(question: str, assumptions: list[str] = ()) -> str:
+def dated_question(question: str, assumptions: list[str] | None = None) -> str:
     """Put the analysis date and Triage's assumptions ahead of the question.
 
     Parameters
