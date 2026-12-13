@@ -5,6 +5,8 @@ Offline: no Slack, LLM or database calls. All IDs and numbers are made up.
 
 import logging
 
+import pytest
+
 from ask_data_bot.graph import answer, make_graph, route_after_intake
 from ask_data_bot.intake.guardrails import check_access_and_length
 from ask_data_bot.intake.parser import parse_event
@@ -25,26 +27,33 @@ def make_event(text, channel=CHANNEL, user=USER):
     }
 
 
+def refusal(reason=""):
+    """Return a made-up Triage refusal."""
+    return {
+        "route": "refuse",
+        "tables": [],
+        "rewritten_question": "",
+        "assumptions": [],
+        "reason": reason,
+    }
+
+
 def fake_triage(question):
-    """Answer payments questions, refuse the rest."""
+    """Answer revenue questions, refuse the rest."""
     if "revenue" in question:
         return {
-            "route": "answer",
-            "view": "payments",
+            "route": "exploratory",
+            "tables": ["public.payments"],
+            "rewritten_question": "Total revenue in August 2026.",
             "assumptions": ["Revenue means payments, before refunds."],
-            "suggestion": "",
+            "reason": "",
         }
     if "channel" in question:
-        return {
-            "route": "no_data",
-            "view": "",
-            "assumptions": [],
-            "suggestion": "I can split signups by region or device instead.",
-        }
-    return {"route": "not_yet", "view": "", "assumptions": [], "suggestion": ""}
+        return refusal("there is no marketing channel data, only signup region.")
+    return refusal()
 
 
-def fake_engine(question, view):
+def fake_engine(question, tables, assumptions):
     """Return a fixed, made-up aggregate."""
     return {
         "ok": True,
@@ -54,7 +63,7 @@ def fake_engine(question, view):
     }
 
 
-def failing_engine(question, view):
+def failing_engine(question, tables, assumptions):
     """Fail like a broken PandasAI call would."""
     raise RuntimeError("engine failed")
 
@@ -94,17 +103,48 @@ def test_answer_path(caplog):
         assert any(f"step={step}" in message for message in steps)
 
 
-def test_refusal_no_data():
-    """A question about data we don't have gets refused, with the suggestion."""
+def test_refusal_with_a_reason():
+    """A refusal shows Triage's reason."""
     reply = answer(build(), make_event(f"<@{BOT}> which marketing channel works best?"))
-    assert reply.startswith("We don't have that data.")
-    assert "region or device" in reply
+    assert reply == (
+        "We don't have that data: "
+        "there is no marketing channel data, only signup region."
+    )
 
 
-def test_refusal_not_yet():
-    """A question about data not in v1 gets "not in the bot yet"."""
-    reply = answer(build(), make_event(f"<@{BOT}> how many active users last month?"))
-    assert reply.startswith("That data isn't in the bot yet.")
+def test_refusal_without_a_reason():
+    """A refusal with no reason gets the fixed sentence."""
+    reply = answer(build(), make_event(f"<@{BOT}> how many tickets last week?"))
+    assert reply == "We don't have that data."
+
+
+def test_refusal_reason_is_escaped_for_slack():
+    """LLM text in a refusal can't turn into Slack markup."""
+    graph = make_graph(
+        make_triage(refusal("No <!channel> data.")), fake_engine, {CHANNEL}
+    )
+    reply = answer(graph, make_event(f"<@{BOT}> how did it go?"))
+    assert reply == "We don't have that data: No &lt;!channel&gt; data."
+
+
+def test_engine_gets_the_handoff():
+    """The Engine gets the rewritten question, the tables and the assumptions."""
+    calls = []
+
+    def engine(question, tables, assumptions):
+        calls.append((question, tables, assumptions))
+        return fake_engine(question, tables, assumptions)
+
+    answer(
+        build(engine_fn=engine), make_event(f"<@{BOT}> how much revenue last month?")
+    )
+    assert calls == [
+        (
+            "Total revenue in August 2026.",
+            ["public.payments"],
+            ["Revenue means payments, before refunds."],
+        )
+    ]
 
 
 def test_engine_error_becomes_couldnt_answer():
@@ -166,20 +206,24 @@ def test_triage_error_becomes_couldnt_answer(caplog):
 
 def test_unknown_triage_route_becomes_couldnt_answer():
     """A route v1 doesn't know, like clarify, doesn't crash the run."""
-    decision = {"route": "clarify", "view": "", "assumptions": [], "suggestion": ""}
+    decision = {**refusal(), "route": "clarify"}
     graph = make_graph(make_triage(decision), fake_engine, {CHANNEL})
     reply = answer(graph, make_event(f"<@{BOT}> how did it go?"))
     assert reply.startswith("🔍 I couldn't answer this.")
 
 
-def test_answer_without_view_becomes_couldnt_answer():
-    """An answer with no view never reaches the Engine."""
-    decision = {"route": "answer", "view": "", "assumptions": [], "suggestion": ""}
+@pytest.mark.parametrize(
+    "missing",
+    [{"tables": []}, {"rewritten_question": ""}],
+)
+def test_answer_without_tables_or_question_becomes_couldnt_answer(missing):
+    """An answer with no tables or no rewritten question never reaches the Engine."""
+    decision = {**fake_triage("revenue"), **missing}
     calls = []
 
-    def engine(question, view):
-        calls.append(view)
-        return fake_engine(question, view)
+    def engine(question, tables, assumptions):
+        calls.append(tables)
+        return fake_engine(question, tables, assumptions)
 
     graph = make_graph(make_triage(decision), engine, {CHANNEL})
     reply = answer(graph, make_event(f"<@{BOT}> how much revenue?"))
@@ -189,7 +233,7 @@ def test_answer_without_view_becomes_couldnt_answer():
 
 def test_bad_engine_result_becomes_couldnt_answer():
     """An Engine result with the wrong shape doesn't crash the run."""
-    graph = build(engine_fn=lambda question, view: None)
+    graph = build(engine_fn=lambda question, tables, assumptions: None)
     reply = answer(graph, make_event(f"<@{BOT}> how much revenue last month?"))
     assert reply.startswith("🔍 I couldn't answer this.")
 
@@ -197,7 +241,7 @@ def test_bad_engine_result_becomes_couldnt_answer():
 def test_answer_is_escaped_for_slack():
     """SQL with < and a mention in the data can't turn into Slack markup."""
 
-    def engine(question, view):
+    def engine(question, tables, assumptions):
         return {
             "ok": True,
             "result": "Top value: <!channel>",
@@ -214,7 +258,7 @@ def test_answer_is_escaped_for_slack():
 def test_query_with_backticks_and_empty_query():
     """Backticks can't close the code block; an empty query says so."""
 
-    def engine(question, view):
+    def engine(question, tables, assumptions):
         return {"ok": True, "result": "1", "query": "", "assumptions": []}
 
     reply = answer(build(engine_fn=engine), make_event(f"<@{BOT}> revenue?"))

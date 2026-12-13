@@ -10,15 +10,16 @@ import pytest
 from ask_data_bot.graph import answer, make_graph
 from ask_data_bot.triage.index import (
     V1_NOTES,
-    V1_SUGGESTION,
     V1_VIEWS,
     describe_tables,
     load_index,
 )
 from ask_data_bot.triage.router import (
+    REASON_NOT_LOADED,
+    REASON_SEVERAL_TABLES,
     RouterReply,
     build_prompt,
-    decide_route,
+    check_route,
     load_prompt,
     make_router,
 )
@@ -59,15 +60,34 @@ class FakeLLM:
         return self.schema(**self.reply)
 
 
-def reply(tables=(), assumptions=()):
-    """Return a made-up LLM reply."""
-    return {"tables": list(tables), "assumptions": list(assumptions)}
+def reply(
+    tables=(),
+    assumptions=(),
+    route=None,
+    reason="",
+    rewritten_question="Total revenue in August 2026.",
+):
+    """Return a made-up LLM reply; the route follows the tables if not given."""
+    if route is None:
+        route = "exploratory" if tables else "refuse"
+    return {
+        "tables": list(tables),
+        "assumptions": list(assumptions),
+        "route": route,
+        "reason": reason,
+        "rewritten_question": rewritten_question,
+    }
+
+
+def check(**kwargs):
+    """Run check_route on a made-up reply."""
+    return check_route(RouterReply(**reply(**kwargs)), KNOWN)
 
 
 # The knowledge index
 
 
-def test_index_has_the_v1_views_and_the_not_yet_tables():
+def test_index_has_the_loaded_views_and_the_other_tables():
     names = {table["table"] for table in load_index()}
     assert set(V1_VIEWS) <= names
     assert {"public.sessions", "public.trials"} <= names
@@ -125,18 +145,35 @@ def test_prompt_never_says_what_v1_answers():
     prompt = build_prompt(TABLES)
     contract = prompt.split("# Output Contract")[1]
     assert not TABLE_NAME.search(contract)
-    assert "suggestion" not in contract
-    assert V1_SUGGESTION not in prompt
+    assert "not in the bot yet" not in prompt.lower()
 
 
-def test_prompt_has_the_notes():
+def test_prompt_has_no_notes_and_no_churn_note():
+    # The churn note is gone (docs/MVP.md, Triage); the empty list stays.
+    assert V1_NOTES == ()
     prompt = build_prompt(TABLES)
     notes = prompt.split("<notes>")[1].split("</notes>")[0]
-    for note in V1_NOTES:
-        assert f"- {note}" in notes
-    assert any("Churn" in note for note in V1_NOTES)
+    assert notes.strip() == "(none)"
+    assert "churn" not in prompt.lower()
     # Every placeholder was filled.
     assert "{" not in prompt and "}" not in prompt
+
+
+def test_prompt_has_the_notes_when_there_are_some(monkeypatch):
+    monkeypatch.setattr(
+        "ask_data_bot.triage.router.V1_NOTES", ("Made-up note one.", "Note two.")
+    )
+    notes = build_prompt(TABLES).split("<notes>")[1].split("</notes>")[0]
+    assert notes.strip() == "- Made-up note one.\n- Note two."
+
+
+def test_prompt_asks_for_route_reason_and_rewrite():
+    prompt = build_prompt(TABLES)
+    contract = prompt.split("# Output Contract")[1]
+    for field in ("route:", "reason:", "rewritten_question:"):
+        assert field in contract
+    assert "# Rewriting the question" in prompt
+    assert "Never name a table in the reason" in prompt
 
 
 def test_prompt_rules():
@@ -183,84 +220,122 @@ def test_missing_prompt_file_fails_at_startup(monkeypatch, tmp_path):
         make_router(FakeLLM(reply()), TABLES)
 
 
-# The routing rules, in code
+# The checks, in code
 
 
-def test_no_tables_is_no_data():
-    assert decide_route([], KNOWN) == ("no_data", "")
+def test_exploratory_on_one_loaded_table_passes():
+    assert check(tables=["public.users"]) == ("exploratory", ["public.users"], "")
 
 
-def test_one_v1_table_is_an_answer_on_that_view():
-    assert decide_route(["public.users"], KNOWN) == ("answer", "public.users")
+def test_the_same_table_twice_is_one_table():
+    tables = ["public.payments", "public.payments"]
+    assert check(tables=tables) == ("exploratory", ["public.payments"], "")
 
 
-def test_one_table_outside_v1_is_not_yet():
-    assert decide_route(["public.sessions"], KNOWN) == ("not_yet", "")
+def test_refuse_keeps_the_reason_and_drops_the_tables():
+    result = check(tables=["public.users"], route="refuse", reason=" No channels. ")
+    assert result == ("refuse", [], "No channels.")
+
+
+def test_refuse_without_tables_keeps_the_reason():
+    assert check(reason="No tickets.") == ("refuse", [], "No tickets.")
+
+
+def test_exploratory_without_tables_is_refused_without_a_reason():
+    # The safer side wins, and the LLM's reason is only for refusals.
+    result = check(route="exploratory", reason="Should not show.")
+    assert result == ("refuse", [], "")
+
+
+def test_exploratory_drops_a_reason():
+    assert check(tables=["public.payments"], reason="x")[2] == ""
+
+
+def test_table_not_loaded_is_refused_for_now():
+    assert check(tables=["public.sessions"]) == ("refuse", [], REASON_NOT_LOADED)
 
 
 @pytest.mark.parametrize(
-    "names",
+    "tables",
     [
         ["public.payments", "public.users"],
         ["public.payments", "public.sessions"],
     ],
 )
-def test_two_tables_are_not_yet(names):
-    assert decide_route(names, KNOWN) == ("not_yet", "")
+def test_several_tables_are_refused_for_now(tables):
+    assert check(tables=tables) == ("refuse", [], REASON_SEVERAL_TABLES)
 
 
-def test_the_same_v1_table_twice_is_one_table():
-    names = ["public.payments", "public.payments"]
-    assert decide_route(names, KNOWN) == ("answer", "public.payments")
+def test_temporary_reasons_name_no_table():
+    assert not TABLE_NAME.search(REASON_NOT_LOADED)
+    assert not TABLE_NAME.search(REASON_SEVERAL_TABLES)
 
 
 @pytest.mark.parametrize(
-    "names",
+    "names, route",
     [
-        ["payments"],
-        ["marts.user_revenue_summary"],
-        ["ml.trial_snapshot_latest"],
-        ["public.payments", "x"],
+        (["payments"], "exploratory"),
+        (["marts.user_revenue_summary"], "exploratory"),
+        (["ml.trial_snapshot_latest"], "exploratory"),
+        (["public.payments", "x"], "exploratory"),
     ],
 )
-def test_unknown_name_raises(names):
+def test_unknown_name_in_an_answer_raises(names, route):
+    bad = RouterReply(**reply(tables=names, route=route))
     known = {table["table"] for table in load_index()}
     with pytest.raises(ValueError):
-        decide_route(names, known)
+        check_route(bad, known)
+
+
+def test_refusal_with_an_unknown_name_is_still_a_refusal():
+    # The safer side wins: the refusal and its reason go through.
+    result = check(tables=["public.weather"], route="refuse", reason="no weather.")
+    assert result == ("refuse", [], "no weather.")
+
+
+def test_llm_route_outside_the_two_fails():
+    with pytest.raises(ValueError):
+        RouterReply(**reply(tables=["public.payments"], route="verified"))
 
 
 # The Router
 
 
-def test_answer_has_no_suggestion():
+def test_answer_hands_on_the_rewrite_tables_and_assumptions():
     llm = FakeLLM(reply(["public.payments"], ["Revenue means payments."]))
     decision = make_router(llm, TABLES)("How much revenue did we make last month?")
     assert decision == {
-        "route": "answer",
-        "view": "public.payments",
+        "route": "exploratory",
+        "tables": ["public.payments"],
+        "rewritten_question": "Total revenue in August 2026.",
         "assumptions": ["Revenue means payments."],
-        "suggestion": "",
+        "reason": "",
     }
     assert llm.schema is RouterReply
 
 
-@pytest.mark.parametrize(
-    "tables, route",
-    [(["public.sessions"], "not_yet"), ([], "no_data")],
-)
-def test_refusals_get_the_fixed_suggestion(tables, route):
-    llm = FakeLLM(reply(tables))
-    decision = make_router(llm, TABLES)("How many active users did we have?")
+def test_answer_without_a_rewrite_keeps_the_question():
+    llm = FakeLLM(reply(["public.payments"], rewritten_question="  "))
+    decision = make_router(llm, TABLES)("How much revenue last month?")
+    assert decision["rewritten_question"] == "How much revenue last month?"
+
+
+def test_refusal_hands_on_only_the_reason():
+    llm = FakeLLM(
+        reply(
+            assumptions=["Channel means marketing channel."],
+            reason="We have no marketing channel data.",
+            rewritten_question="Signups by marketing channel.",
+        )
+    )
+    decision = make_router(llm, TABLES)("Which marketing channel works best?")
     assert decision == {
-        "route": route,
-        "view": "",
+        "route": "refuse",
+        "tables": [],
+        "rewritten_question": "",
         "assumptions": [],
-        "suggestion": V1_SUGGESTION,
+        "reason": "We have no marketing channel data.",
     }
-
-
-def test_suggestion_names_no_table():
-    assert not TABLE_NAME.search(V1_SUGGESTION)
 
 
 def test_unknown_name_from_the_llm_raises():
@@ -287,10 +362,13 @@ def test_flow_answer_with_the_router():
 def test_flow_refusals_with_the_router():
     graph = build_with_router(FakeLLM(reply(["public.sessions"])))
     text = answer(graph, make_event("<@U000BOT> How many active users?"))
-    assert text.startswith("That data isn't in the bot yet.")
-    graph = build_with_router(FakeLLM(reply()))
+    assert text == f"We don't have that data: {REASON_NOT_LOADED}"
+    graph = build_with_router(FakeLLM(reply(reason="No channel data.")))
     text = answer(graph, make_event("<@U000BOT> Which marketing channel?"))
-    assert text == f"We don't have that data. {V1_SUGGESTION}"
+    assert text == "We don't have that data: No channel data."
+    graph = build_with_router(FakeLLM(reply(route="exploratory")))
+    text = answer(graph, make_event("<@U000BOT> Which marketing channel?"))
+    assert text == "We don't have that data."
 
 
 @pytest.mark.parametrize(

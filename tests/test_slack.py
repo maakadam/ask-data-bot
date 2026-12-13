@@ -76,7 +76,7 @@ def test_refusal_posts_working_then_refusal():
     client = FakeClient()
     handle_mention(build(), make_event("<@U000BOT> signups by channel?"), client)
     assert client.posts[0]["text"] == format_working()
-    assert client.posts[1]["text"].startswith("We don't have that data.")
+    assert client.posts[1]["text"].startswith("We don't have that data")
 
 
 def test_blocked_question_gets_only_the_blocked_reply():

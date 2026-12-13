@@ -1,7 +1,7 @@
 """The knowledge index: the short list of data we have, read by the Router.
 
 The index is copied from ai-analyst-start (see ``knowledge/beam/README.md``).
-Which of its tables v1 answers from is set here, in ``V1_VIEWS``.
+Which of its tables the Engine has loaded is set here, in ``V1_VIEWS``.
 """
 
 from pathlib import Path
@@ -10,24 +10,13 @@ import yaml
 
 INDEX_PATH = Path(__file__).parent.parent / "knowledge" / "beam" / "index.yaml"
 
-# The views v1 answers from. Every other table in the index is "not in the bot yet".
+# The views the Engine has loaded. Until backlog item 16, code refuses a question
+# on any other table (a temporary rule; see check_route in router.py).
 V1_VIEWS = ("public.payments", "public.users")
 
-# Matching notes the copied index can't carry, one line per known trap.
-# The index's descriptions point churn to public.payments, but churn needs the
-# plan from public.subscriptions.
-V1_NOTES = (
-    "Churn, churn rate, renewals and plans need public.subscriptions, even "
-    "where a description points to public.payments.",
-)
-
-# What v1 answers, in plain words, added to every refusal. Written by hand from
-# the descriptions of the V1_VIEWS; no table names, since it goes to Slack. Not in
-# the Router prompt, so the LLM never sees which tables v1 answers from.
-V1_SUGGESTION = (
-    "You can ask about revenue, payments and payment methods, or signups by "
-    "country or signup device."
-)
+# Matching notes the copied index can't carry, one line per known trap found in
+# testing. Empty for now: the churn note went with item 10 (docs/MVP.md, Triage).
+V1_NOTES: tuple[str, ...] = ()
 
 
 def load_index(path: Path = INDEX_PATH) -> list[dict]:
@@ -60,8 +49,8 @@ def load_index(path: Path = INDEX_PATH) -> list[dict]:
 def describe_tables(tables: list[dict]) -> str:
     """List every table, one line each, for the Router prompt.
 
-    The list doesn't say which tables are in v1: the Router only matches the
-    question to tables, and code decides the route.
+    The list doesn't say which tables the Engine has loaded: the LLM matches
+    the question to the data we have, and code applies the temporary rule.
 
     Parameters
     ----------

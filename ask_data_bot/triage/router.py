@@ -1,13 +1,15 @@
-"""The Router: decides whether the bot answers a question.
+"""The Router: Triage's one LLM call, and the code that checks it.
 
-The LLM only matches the question to the tables in the knowledge index. Plain
-code then decides the route: answer from one v1 view, or refuse with "not in
-the bot yet" or "we don't have that data", plus a fixed sentence on what the
-bot can answer. The prompts are Markdown files in ``prompts/``. The LLM comes
-in as a parameter, so tests pass a fake and stay offline.
+The LLM matches the question to the tables in the knowledge index, recommends
+a route (``exploratory`` or ``refuse``, with a short reason for a refusal) and
+rewrites the question precisely. Plain code then checks the recommendation
+against the brakes in docs/MVP.md (Triage); where they disagree, the safer
+side wins. The prompts are Markdown files in ``prompts/``. The LLM comes in as
+a parameter, so tests pass a fake and stay offline.
 """
 
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -15,7 +17,6 @@ from ask_data_bot.config import ANALYSIS_DATE, last_complete_month
 from ask_data_bot.graph import TriageDecision
 from ask_data_bot.triage.index import (
     V1_NOTES,
-    V1_SUGGESTION,
     V1_VIEWS,
     describe_tables,
     load_index,
@@ -23,18 +24,34 @@ from ask_data_bot.triage.index import (
 
 PROMPTS_DIR = Path(__file__).parent / "prompts"
 
+# Refusal reasons for the temporary rule in docs/BACKLOG.md: the Engine reads
+# only V1_VIEWS (until item 16), one table per question (until item 17). The
+# reply puts them after "We don't have that data: ".
+REASON_NOT_LOADED = "the bot can't answer questions on this data yet."
+REASON_SEVERAL_TABLES = "the bot can't yet combine these kinds of data in one question."
+
 
 class RouterReply(BaseModel):
     """The reply the LLM must give, enforced by structured output."""
 
     # Plain strings, not a list of the known names: the model must be able to
-    # name a table outside the index, so decide_route() can catch it.
+    # name a table outside the index, so check_route() can catch it.
     tables: list[str] = Field(
         description="The tables the question needs, or an empty list."
     )
     assumptions: list[str] = Field(
         description="How words with more than one meaning were read, never "
         "dates or periods."
+    )
+    route: Literal["exploratory", "refuse"] = Field(
+        description="exploratory if the tables hold the data, else refuse."
+    )
+    reason: str = Field(
+        description="For refuse: one short sentence on why. Empty otherwise."
+    )
+    rewritten_question: str = Field(
+        description="For exploratory: the question restated precisely. Empty "
+        "for refuse."
     )
 
 
@@ -67,47 +84,55 @@ def build_prompt(tables: list[dict]) -> str:
     str
         The system prompt.
     """
+    notes = "\n".join(f"- {note}" for note in V1_NOTES) or "(none)"
     return load_prompt("system.md").format(
         analysis_date=ANALYSIS_DATE.isoformat(),
         last_month=last_complete_month(),
         tables=describe_tables(tables),
-        notes="\n".join(f"- {note}" for note in V1_NOTES),
+        notes=notes,
     )
 
 
-def decide_route(names: list[str], known: set[str]) -> tuple[str, str]:
-    """Decide the route from the tables the LLM matched.
+def check_route(reply: RouterReply, known: set[str]) -> tuple[str, list[str], str]:
+    """Check the LLM's recommended route against the brakes.
 
     Parameters
     ----------
-    names : list of str
-        The table names from the LLM.
+    reply : RouterReply
+        The LLM's reply.
     known : set of str
         The table names in the knowledge index.
 
     Returns
     -------
-    tuple of (str, str)
-        The route and the view. The view is empty unless the route is
-        ``"answer"``.
+    tuple of (str, list of str, str)
+        The route (``"exploratory"`` or ``"refuse"``), the tables (empty for
+        a refusal) and the refusal reason (empty for an answer, and may be
+        empty for a refusal).
 
     Raises
     ------
     ValueError
-        If a name is not in the knowledge index.
+        If an answer names a table outside the knowledge index: a bad LLM
+        reply, which the graph turns into the couldn't-answer reply.
     """
-    unknown = [name for name in names if name not in known]
+    # A refusal wins whatever tables came with it: the safer side.
+    if reply.route == "refuse":
+        return "refuse", [], reply.reason.strip()
+    unknown = [name for name in reply.tables if name not in known]
     if unknown:
         raise ValueError(f"Router named tables outside the index: {unknown!r}")
-    distinct = set(names)
-    if not distinct:
-        return "no_data", ""
-    if len(distinct) > 1:
-        return "not_yet", ""
-    view = distinct.pop()
-    if view not in V1_VIEWS:
-        return "not_yet", ""
-    return "answer", view
+    # Keep the order the LLM gave, without repeats.
+    tables = list(dict.fromkeys(reply.tables))
+    if not tables:
+        # An answer needs a table; the LLM's reason is for refusals only.
+        return "refuse", [], ""
+    # The temporary rule (docs/BACKLOG.md), until items 16 and 17.
+    if len(tables) > 1:
+        return "refuse", [], REASON_SEVERAL_TABLES
+    if tables[0] not in V1_VIEWS:
+        return "refuse", [], REASON_NOT_LOADED
+    return "exploratory", tables, ""
 
 
 def make_router(llm, tables: list[dict] | None = None):
@@ -137,15 +162,26 @@ def make_router(llm, tables: list[dict] | None = None):
     router_llm = llm.with_structured_output(RouterReply)
 
     def triage(question: str) -> TriageDecision:
-        """Match the question to tables, then decide the route in code."""
+        """Get the LLM's recommendation, then check it in code."""
         messages = [("system", prompt), ("human", request.format(question=question))]
         reply = router_llm.invoke(messages)
-        route, view = decide_route(reply.tables, known)
+        route, checked_tables, reason = check_route(reply, known)
+        if route == "refuse":
+            return {
+                "route": route,
+                "tables": [],
+                "rewritten_question": "",
+                "assumptions": [],
+                "reason": reason,
+            }
+        # Without a rewrite the Engine gets the user's own words.
+        rewritten = reply.rewritten_question.strip() or question
         return {
             "route": route,
-            "view": view,
+            "tables": checked_tables,
+            "rewritten_question": rewritten,
             "assumptions": list(reply.assumptions),
-            "suggestion": "" if route == "answer" else V1_SUGGESTION,
+            "reason": "",
         }
 
     return triage

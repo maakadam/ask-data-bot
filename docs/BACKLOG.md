@@ -24,28 +24,6 @@ as given, so 6 and 7 keep theirs. Item 8 (PandasAI in a Docker sandbox) left v1 
 docs/MVP.md: running without it is an accepted risk (MVP, Engine), and it is the later fix.
 Its number isn't reused.
 
-## 9. Allowlist out, fixed analysis date
-
-- **Branch:** `refactor/intake-and-date`
-- **Goal:** Intake has no per-user allowlist, and the whole bot reads one hard-coded analysis
-  date, 2026-09-24.
-- **Closes:** "The per-user allowlist is still in the code" and "The analysis date is looked
-  up per view at startup, not hard-coded, and Triage doesn't get it."
-- **May touch:** `ask_data_bot/intake/`, `graph.py` (`make_graph` without `allowed_users`),
-  `main.py`, `slack_app.py`, `ask_data_bot/engine/reasoner.py` (the per-view lookup goes),
-  the Triage prompt, `output/formatter.py` (the footer), tests. Added while building: a new
-  `ask_data_bot/config.py` (the constant, imported by Triage, the Engine and Output),
-  `triage/router.py` (fills the date into the prompt), and `engine/semantic_layer.py` with
-  the two schema files (their `event_column` only set the lookup, so it goes).
-- **Out of scope:** the rewritten question, the rest of the answer template, the handoff.
-- **Done when:**
-  - No user check in Intake or `make_graph`; the channel allowlist is unchanged.
-  - The analysis date is one constant in one place, and no query looks it up.
-  - The Engine and the Triage prompt get it; "last month" reads as August 2026.
-  - Every answer's footer says "Data up to 2026-09-24 · Question ID: …", and the date is no
-    longer a line in the assumptions.
-  - Offline tests cover the date in the Triage prompt, the Engine question and the footer.
-
 ## 10. Triage handoff
 
 - **Branch:** `refactor/triage-handoff`
@@ -340,3 +318,25 @@ Before the backlog: graph skeleton with real Intake and Output (PR #4).
   - Offline tests cover each of those rules.
   - You check by hand in the test channel: the five test questions route as in Acceptance,
     plus churn and revenue by country (not yet) and revenue by payment method (answer).
+
+### 9. Allowlist out, fixed analysis date (PR #14)
+
+- **Branch:** `refactor/intake-and-date`
+- **Goal:** Intake has no per-user allowlist, and the whole bot reads one hard-coded analysis
+  date, 2026-09-24.
+- **Closes:** "The per-user allowlist is still in the code" and "The analysis date is looked
+  up per view at startup, not hard-coded, and Triage doesn't get it."
+- **May touch:** `ask_data_bot/intake/`, `graph.py` (`make_graph` without `allowed_users`),
+  `main.py`, `slack_app.py`, `ask_data_bot/engine/reasoner.py` (the per-view lookup goes),
+  the Triage prompt, `output/formatter.py` (the footer), tests. Added while building: a new
+  `ask_data_bot/config.py` (the constant, imported by Triage, the Engine and Output),
+  `triage/router.py` (fills the date into the prompt), and `engine/semantic_layer.py` with
+  the two schema files (their `event_column` only set the lookup, so it goes).
+- **Out of scope:** the rewritten question, the rest of the answer template, the handoff.
+- **Done when:**
+  - No user check in Intake or `make_graph`; the channel allowlist is unchanged.
+  - The analysis date is one constant in one place, and no query looks it up.
+  - The Engine and the Triage prompt get it; "last month" reads as August 2026.
+  - Every answer's footer says "Data up to 2026-09-24 · Question ID: …", and the date is no
+    longer a line in the assumptions.
+  - Offline tests cover the date in the Triage prompt, the Engine question and the footer.
