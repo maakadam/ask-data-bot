@@ -59,7 +59,6 @@ class BotState(TypedDict, total=False):
     event: dict
     question_id: str
     question: str
-    user_id: str
     channel_id: str
     thread_ts: str
     blocked_reason: str | None

@@ -31,7 +31,7 @@ def fake_triage(question):
         return {
             "route": "answer",
             "view": "payments",
-            "assumptions": ["Last month means August 2026."],
+            "assumptions": ["Revenue means payments, before refunds."],
             "suggestion": "",
         }
     if "channel" in question:
@@ -86,7 +86,7 @@ def test_answer_path(caplog):
     assert reply.startswith("🔍")
     assert "$1,234.00" in reply
     assert "SELECT SUM(amount_usd) FROM payments" in reply
-    assert "Last month means August 2026." in reply
+    assert "Revenue means payments, before refunds." in reply
     assert "Revenue is cash collected." in reply
     assert reply.splitlines()[-1].startswith("_Data up to 2026-09-24 · Question ID: ")
     steps = [record.getMessage() for record in caplog.records]

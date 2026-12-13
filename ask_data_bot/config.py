@@ -15,6 +15,17 @@ ANALYSIS_DATE = datetime.date(2026, 9, 24)
 
 
 def last_complete_month(analysis_date: datetime.date = ANALYSIS_DATE) -> str:
-    """Return the month before the analysis date's month, as "August 2026"."""
+    """Return the month before the analysis date's month.
+
+    Parameters
+    ----------
+    analysis_date : datetime.date, optional
+        The date to count back from. Defaults to ``ANALYSIS_DATE``.
+
+    Returns
+    -------
+    str
+        The month and year, for example ``"August 2026"``.
+    """
     month_end = analysis_date.replace(day=1) - datetime.timedelta(days=1)
     return month_end.strftime("%B %Y")
