@@ -13,13 +13,13 @@ data"), **error** (the couldn't-answer reply), **-** (not asked in that run). Si
 |---|---|---|---|---|---|---|---|---|
 | 1 | How much revenue did we make last month? | answer (`public.payments`) | answer | answer | answer | answer | - | answer |
 | 2 | How many people signed up in August 2026, split by device? | answer (`public.users`) | answer | answer | answer | answer | - | answer |
-| 3 | How many active users did we have last month? | not yet | error ✗ | not yet | not yet | not yet | not yet | - |
-| 4 | What's our trial-to-paid conversion rate? | not yet | not yet | not yet | not yet | not yet | not yet | - |
+| 3 | How many active users did we have last month? | not yet | error ✗ | not yet | not yet | not yet | not yet | not yet |
+| 4 | What's our trial-to-paid conversion rate? | not yet | not yet | not yet | not yet | not yet | not yet | not yet |
 | 5 | Which marketing channel brings in the most signups? | no data | not yet ✗ | answer ✗ | answer ✗ | answer ✗ | answer ✗ | no data |
-| 6 | What's our monthly churn rate? | not yet | not yet | not yet | not yet | not yet | - | - |
-| 7 | What was revenue by country last month? | not yet | not yet | not yet | not yet | not yet | - | - |
-| 8 | What was revenue by payment method in August 2026? | answer (`public.payments`) | answer | answer | answer | answer | - | - |
-| 9 | What was the weather in Stockholm last month? | no data | no data | no data (poor suggestion) | no data | no data | - | - |
+| 6 | What's our monthly churn rate? | not yet | not yet | not yet | not yet | not yet | - | not yet |
+| 7 | What was revenue by country last month? | not yet | not yet | not yet | not yet | not yet | - | not yet |
+| 8 | What was revenue by payment method in August 2026? | answer (`public.payments`) | answer | answer | answer | answer | - | answer |
+| 9 | What was the weather in Stockholm last month? | no data | no data | no data (poor suggestion) | no data | no data | - | no data |
 
 Notes:
 
@@ -50,4 +50,7 @@ Notes:
 - Item 20, after the `missing` field and its code check: question 5 refused, "we don't have
   data on marketing channels; we have signup data by region and device type." Questions 1
   and 2 still answered.
+- Item 20, after the review fixes (missing named first, a reason whenever it isn't empty):
+  all nine as expected. Question 9 now has a reason too: "we don't have weather data or data
+  by city; we only have region-level user data."
 - Questions 6 to 9 are written as asked in PR #8; small wording changes in Slack are fine.

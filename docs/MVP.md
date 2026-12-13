@@ -99,7 +99,7 @@ wasn't tested.
 
 | # | Story | Reply | Today |
 |---|---|---|---|
-| N1 | Questions about data we don't have (marketing channel, the weather). | "We don't have that data", with a short reason | Works for marketing channel (Q5), with a reason since item 20 (checked by hand 2026-12-14); weather refused, last checked before refusals had reasons (item 10) |
+| N1 | Questions about data we don't have (marketing channel, the weather). | "We don't have that data", with a short reason | Works: marketing channel (Q5, since item 20) and the weather are refused with a reason (checked by hand 2026-12-14) |
 | N2 | A list of single users or payments. | No rows are posted | Works (aggregates only) |
 
 ### Out of v1 (not built, no special reply)
