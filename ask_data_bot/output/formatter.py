@@ -3,7 +3,7 @@
 No LLM writes any of this text, so a number can't change after it was checked.
 """
 
-from ask_data_bot.analysis_date import ANALYSIS_DATE
+from ask_data_bot.config import ANALYSIS_DATE
 from ask_data_bot.intake.guardrails import MAX_QUESTION_LENGTH
 
 BLOCKED_REPLIES = {

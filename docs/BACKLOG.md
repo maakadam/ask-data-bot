@@ -34,7 +34,7 @@ Its number isn't reused.
 - **May touch:** `ask_data_bot/intake/`, `graph.py` (`make_graph` without `allowed_users`),
   `main.py`, `slack_app.py`, `ask_data_bot/engine/reasoner.py` (the per-view lookup goes),
   the Triage prompt, `output/formatter.py` (the footer), tests. Added while building: a new
-  `ask_data_bot/analysis_date.py` (the constant, imported by Triage, the Engine and Output),
+  `ask_data_bot/config.py` (the constant, imported by Triage, the Engine and Output),
   `triage/router.py` (fills the date into the prompt), and `engine/semantic_layer.py` with
   the two schema files (their `event_column` only set the lookup, so it goes).
 - **Out of scope:** the rewritten question, the rest of the answer template, the handoff.

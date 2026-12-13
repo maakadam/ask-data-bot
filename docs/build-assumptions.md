@@ -31,7 +31,7 @@ One line each: assumptions not covered by the prompt or docs.
 - The query in the reply is the SQL PandasAI wrote, with its table name (`payments`, not `public.payments`); the "Based on" line names the full view. With several queries in one answer, they are joined with `;`.
 - The PandasAI source table is the bare name (`payments`): PandasAI 3.0.0 quotes `public.payments` as one identifier. The read-only role's `search_path` must include `public` (Postgres default).
 - The schema files drop the note on 235 paid subscriptions with no payments: it is about public.subscriptions, and a count on payments alone never includes them.
-- The analysis date is in its own module (`ask_data_bot/analysis_date.py`), with `last_complete_month()`, because Triage, the Engine and Output all import it.
+- The analysis date is in `ask_data_bot/config.py` (the bot's fixed settings), with `last_complete_month()`: Triage, the Engine and Output all import it, and `graph.py` can't hold it because it imports the formatter. A Python constant, not a YAML file or env var: MVP.md hard-codes the date, and a file would still need a loader.
 - The analysis date is in the footer of answers only, not of the couldn't-answer reply, which has no data to date.
 - The secrets searched for in an answer are `OPENAI_API_KEY`, the three Slack values, `DB_PASS`, `DB_USER` and `DB_HOST`; values under 8 characters are skipped, since they could match an ordinary word. No list was given.
 - The generated code may import pandas, numpy, datetime and math: enough for the pandas steps after a query. No list was given; widen it if a test question needs another module.

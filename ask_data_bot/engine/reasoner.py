@@ -19,7 +19,7 @@ from pandasai.core.response import (
 )
 from pandasai_litellm.litellm import LiteLLM
 
-from ask_data_bot.analysis_date import ANALYSIS_DATE, last_complete_month
+from ask_data_bot.config import ANALYSIS_DATE, last_complete_month
 from ask_data_bot.engine.code_check import check_code, contains_secret
 from ask_data_bot.engine.guardrails import check_sql
 from ask_data_bot.engine.semantic_layer import EngineDataset

@@ -1,8 +1,8 @@
-"""Tests for the hard-coded analysis date."""
+"""Tests for the bot's fixed settings: the analysis date."""
 
 import datetime
 
-from ask_data_bot.analysis_date import ANALYSIS_DATE, last_complete_month
+from ask_data_bot.config import ANALYSIS_DATE, last_complete_month
 
 
 def test_analysis_date_is_the_end_of_the_snapshot():

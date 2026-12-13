@@ -11,7 +11,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
-from ask_data_bot.analysis_date import ANALYSIS_DATE, last_complete_month
+from ask_data_bot.config import ANALYSIS_DATE, last_complete_month
 from ask_data_bot.graph import TriageDecision
 from ask_data_bot.triage.index import (
     V1_NOTES,
