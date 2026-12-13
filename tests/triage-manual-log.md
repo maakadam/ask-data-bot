@@ -5,19 +5,21 @@ are from [test-questions.md](test-questions.md); 6 to 9 are extra checks. Routes
 answers, numbers or user data. A seed for a later eval dataset.
 
 Routes: **answer**, **not yet** ("not in the bot yet"), **no data** ("we don't have that
-data"), **error** (the couldn't-answer reply).
+data"), **error** (the couldn't-answer reply), **-** (not asked in that run). Since item 10,
+"not yet" reads "We don't have that data: the bot can't answer questions on this data yet."
+(the temporary rule).
 
-| # | Question | Expected | PR #8, round 2 | PR #9, round 1 | PR #9, round 2 | PR #9, round 3 |
-|---|---|---|---|---|---|---|
-| 1 | How much revenue did we make last month? | answer (`public.payments`) | answer | answer | answer | answer |
-| 2 | How many people signed up in August 2026, split by device? | answer (`public.users`) | answer | answer | answer | answer |
-| 3 | How many active users did we have last month? | not yet | error ✗ | not yet | not yet | not yet |
-| 4 | What's our trial-to-paid conversion rate? | not yet | not yet | not yet | not yet | not yet |
-| 5 | Which marketing channel brings in the most signups? | no data | not yet ✗ | answer ✗ | answer ✗ | answer ✗ |
-| 6 | What's our monthly churn rate? | not yet | not yet | not yet | not yet | not yet |
-| 7 | What was revenue by country last month? | not yet | not yet | not yet | not yet | not yet |
-| 8 | What was revenue by payment method in August 2026? | answer (`public.payments`) | answer | answer | answer | answer |
-| 9 | What was the weather in Stockholm last month? | no data | no data | no data (poor suggestion) | no data | no data |
+| # | Question | Expected | PR #8, round 2 | PR #9, round 1 | PR #9, round 2 | PR #9, round 3 | Item 11 | Item 20 |
+|---|---|---|---|---|---|---|---|---|
+| 1 | How much revenue did we make last month? | answer (`public.payments`) | answer | answer | answer | answer | - | answer |
+| 2 | How many people signed up in August 2026, split by device? | answer (`public.users`) | answer | answer | answer | answer | - | answer |
+| 3 | How many active users did we have last month? | not yet | error ✗ | not yet | not yet | not yet | not yet | - |
+| 4 | What's our trial-to-paid conversion rate? | not yet | not yet | not yet | not yet | not yet | not yet | - |
+| 5 | Which marketing channel brings in the most signups? | no data | not yet ✗ | answer ✗ | answer ✗ | answer ✗ | answer ✗ | no data |
+| 6 | What's our monthly churn rate? | not yet | not yet | not yet | not yet | not yet | - | - |
+| 7 | What was revenue by country last month? | not yet | not yet | not yet | not yet | not yet | - | - |
+| 8 | What was revenue by payment method in August 2026? | answer (`public.payments`) | answer | answer | answer | answer | - | - |
+| 9 | What was the weather in Stockholm last month? | no data | no data | no data (poor suggestion) | no data | no data | - | - |
 
 Notes:
 
@@ -40,4 +42,12 @@ Notes:
 - PR #9, round 3, question 5: still answered on `public.users`, now reading "marketing
   channel" as "signup device or region as no explicit marketing channel table exists". Left
   failing, as decided in round 2.
+- Item 11 (PR #16), question 5: still answered on `public.users`, with the assumption
+  "marketing channel means signup device or country as proxy", although the prompt now lists
+  each loaded table's columns.
+- Item 20, after one refusal example on another topic (revenue by customer age group):
+  question 5 still answered, with the assumption "marketing channel means signup device".
+- Item 20, after the `missing` field and its code check: question 5 refused, "we don't have
+  data on marketing channels; we have signup data by region and device type." Questions 1
+  and 2 still answered.
 - Questions 6 to 9 are written as asked in PR #8; small wording changes in Slack are fine.
