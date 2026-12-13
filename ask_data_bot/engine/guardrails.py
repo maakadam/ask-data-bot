@@ -139,6 +139,11 @@ def check_sql(
         raise GuardrailError("Only a single SELECT is allowed.")
     if query.find(exp.With, exp.Window):
         raise GuardrailError("Don't use WITH or window functions (OVER).")
+    # Their keys are not in the GROUP BY list the checks below read.
+    if query.find(exp.GroupingSets, exp.Rollup, exp.Cube):
+        raise GuardrailError(
+            "Use a plain GROUP BY, without GROUPING SETS, ROLLUP or CUBE."
+        )
     # FROM payments AS p(amount_usd) would rename payment_id to amount_usd.
     if any(alias.args.get("columns") for alias in query.find_all(exp.TableAlias)):
         raise GuardrailError("Don't rename columns in a table alias.")

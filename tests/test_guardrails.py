@@ -95,6 +95,24 @@ def test_check_sql_blocks_exact_timestamps(sql):
 
 
 @pytest.mark.parametrize(
+    "group_by",
+    [
+        "ROLLUP(signup_date)",
+        "CUBE(signup_date)",
+        "GROUPING SETS ((signup_date))",
+    ],
+)
+def test_check_sql_blocks_grouping_sets(group_by):
+    # One group per exact timestamp, hidden from the GROUP BY list (re-review R4).
+    sql = (
+        "SELECT MIN(signup_date), MIN(country), MIN(device_type) FROM users "
+        f"GROUP BY {group_by}"
+    )
+    with pytest.raises(GuardrailError, match="plain GROUP BY"):
+        check_sql(sql, *USERS_VIEW)
+
+
+@pytest.mark.parametrize(
     "sql, rule",
     [
         ("DELETE FROM payments", "SELECT"),
