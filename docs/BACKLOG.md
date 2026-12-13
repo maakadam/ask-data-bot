@@ -24,20 +24,28 @@ as given, so 6 and 7 keep theirs. Item 8 (PandasAI in a Docker sandbox) left v1 
 docs/MVP.md: running without it is an accepted risk (MVP, Engine), and it is the later fix.
 Its number isn't reused.
 
-## 11. Triage sees columns
+## 20. Triage refuses a missing split
 
-- **Branch:** `fix/triage-columns`
-- **Goal:** the Triage prompt lists each table's columns, so it can see that no table has the
-  data in question 5.
-- **Closes:** "Q5 is answered instead of refused (issue #10)."
-- **May touch:** `ask_data_bot/triage/`, reading the Engine's schema files (not changing
-  them), tests.
-- **Out of scope:** new schema files, hand-written matching notes.
+- **Branch:** `fix/triage-q5`
+- **Goal:** Triage refuses a question whose measure a table holds but whose split no column
+  holds, as question 5 needs. Added after item 11: with the columns listed, question 5 was
+  still answered on `public.users`, with "signup device or country" as a stand-in for
+  marketing channel.
+- **Closes:** "Q5 is answered instead of refused (issue #10)", left open by item 11.
+- **May touch:** `ask_data_bot/triage/prompts/system.md`, `ask_data_bot/triage/router.py`
+  (`RouterReply` and `check_route`, only for the second step), tests, docs.
+- **Out of scope:** the Engine's schema files (the `public.users` description offers
+  "signup device", but they belong to the Engine), `index.yaml`, notes in `V1_NOTES`, an
+  example about marketing or signups.
 - **Done when:**
-  - Each table in the prompt has its columns: name and one-line description, from the schema
-    files.
-  - Offline test: the prompt holds the columns of every loaded table.
-  - You check by hand in the test channel that question 5 is refused with a reason.
+  - The prompt has one refusal example where the measure exists and the split doesn't, on
+    another topic (revenue by customer age group).
+  - Only if question 5 is still answered by hand after that: the LLM reply has a first field
+    `missing` (the parts of the question no listed column holds), and `check_route` refuses
+    any reply where it isn't empty, with the LLM's reason.
+  - Offline tests cover the example in the prompt and, if built, the `missing` check.
+  - You check by hand in the test channel that question 5 is refused with a reason, and
+    questions 1 and 2 still get answers.
 
 ## 12. One answer template
 
@@ -340,3 +348,19 @@ Before the backlog: graph skeleton with real Intake and Output (PR #4).
     have that data." without a reason.
   - The churn note and the fixed suggestion are gone; the empty notes list stays.
   - Offline tests with a fake LLM cover each check.
+
+### 11. Triage sees columns (PR #16)
+
+- **Branch:** `fix/triage-columns`
+- **Goal:** the Triage prompt lists each table's columns, so it can see that no table has the
+  data in question 5.
+- **Closes:** "Q5 is answered instead of refused (issue #10)." Not closed: by hand, question 5
+  was still answered; item 20 takes it on.
+- **May touch:** `ask_data_bot/triage/`, reading the Engine's schema files (not changing
+  them), tests.
+- **Out of scope:** new schema files, hand-written matching notes.
+- **Done when:**
+  - Each table in the prompt has its columns: name and one-line description, from the schema
+    files.
+  - Offline test: the prompt holds the columns of every loaded table.
+  - You check by hand in the test channel that question 5 is refused with a reason.
