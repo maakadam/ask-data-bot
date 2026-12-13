@@ -18,7 +18,7 @@ One line each: assumptions not covered by the prompt or docs.
 - Triage uses `gpt-4.1-mini` (the user's choice), set as `TRIAGE_MODEL` in `main.py` rather than an env var, with a 30-second timeout and 2 retries.
 - View names are the full table names from the knowledge index (`public.payments`, `public.users`), so the reply says "Based on the `public.payments` view".
 - The excluded table in `index.yaml` (`marts.user_revenue_summary`) is left out of the Router prompt: revenue questions go to `public.payments` anyway.
-- Triage assumptions are only how the LLM read an unclear word; dates and periods ("last month") are for the Engine to settle.
+- Triage assumptions are only how the LLM read an unclear word; dates and periods are left out of them, because the answer's footer states the analysis date. Triage gets the date (and "last month is August 2026") in its prompt.
 - The excluded table in `index.yaml` counts as an unknown name if the LLM returns it, so it ends in the couldn't-answer reply, not "not in the bot yet".
 - A table the LLM names twice counts once (`public.payments` twice is an answer on `public.payments`).
 - Table names from the LLM must match the index exactly; no trimming or case fixes. A near miss ends in the couldn't-answer reply.
@@ -31,8 +31,8 @@ One line each: assumptions not covered by the prompt or docs.
 - The query in the reply is the SQL PandasAI wrote, with its table name (`payments`, not `public.payments`); the "Based on" line names the full view. With several queries in one answer, they are joined with `;`.
 - The PandasAI source table is the bare name (`payments`): PandasAI 3.0.0 quotes `public.payments` as one identifier. The read-only role's `search_path` must include `public` (Postgres default).
 - The schema files drop the note on 235 paid subscriptions with no payments: it is about public.subscriptions, and a count on payments alone never includes them.
-- The analysis date comes from the view in play (its event-date column), not from both views: v1 has one view per question. Both end on 2026-09-24.
-- The analysis-date assumption ("The data runs to …") is added to every Engine answer, even when the question names a fixed month.
+- The analysis date is in its own module (`ask_data_bot/analysis_date.py`), with `last_complete_month()`, because Triage, the Engine and Output all import it.
+- The analysis date is in the footer of answers only, not of the couldn't-answer reply, which has no data to date.
 - The secrets searched for in an answer are `OPENAI_API_KEY`, the three Slack values, `DB_PASS`, `DB_USER` and `DB_HOST`; values under 8 characters are skipped, since they could match an ordinary word. No list was given.
 - The generated code may import pandas, numpy, datetime and math: enough for the pandas steps after a query. No list was given; widen it if a test question needs another module.
 - `sqlglot` is imported directly by the guardrails without being listed in `pyproject.toml`: pandasai depends on it and pins its version.
