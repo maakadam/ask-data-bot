@@ -128,3 +128,21 @@ Done: graph skeleton with real Intake and Output (PR #4), 1. Review process (PR 
     review, F8).
   - Text, number and table answers are formatted only in `output/formatter.py`.
   - Offline tests cover a number, a text and a table answer.
+
+## 8. PandasAI in a Docker sandbox (high priority)
+
+- **Branch:** `feature/engine-sandbox`
+- **Goal:** the code PandasAI generates runs in a container without the bot's secrets, files
+  or network, so a question can't steer it into leaking them. Added after the item 4 reviews:
+  the code check (`engine/code_check.py`) is a blocklist, and the re-review got round it four
+  ways in one pass. High priority, but it may land after the MVP (see DECISIONS, Engine).
+- **May touch:** `ask_data_bot/engine/`, `main.py`, `pyproject.toml` and `poetry.lock` (the
+  PandasAI Docker sandbox package, after a confirm), the README (how to run with Docker),
+  tests.
+- **Out of scope:** dropping PandasAI's Python step (the LLM writing only SQL); the SQL
+  guardrail and the checks on the answer stay.
+- **Done when:**
+  - Every generated code runs in the sandbox; the bot's env vars aren't visible in it.
+  - The bot still answers questions 1 and 2 correctly (manual check).
+  - Offline tests with a fake sandbox; no Docker in the test run.
+  - Decide whether `code_check.py` stays as a first filter or goes.
