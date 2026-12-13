@@ -99,7 +99,7 @@ wasn't tested.
 
 | # | Story | Reply | Today |
 |---|---|---|---|
-| N1 | Questions about data we don't have (marketing channel, the weather). | "We don't have that data", with a short reason | Weather works, without a reason; marketing channel was answered on `public.users` (Q5, issue #10); item 11 gives Triage the columns, to be checked by hand |
+| N1 | Questions about data we don't have (marketing channel, the weather). | "We don't have that data", with a short reason | Works: marketing channel (Q5, since item 20) and the weather are refused with a reason (checked by hand 2026-12-14) |
 | N2 | A list of single users or payments. | No rows are posted | Works (aggregates only) |
 
 ### Out of v1 (not built, no special reply)
@@ -176,7 +176,9 @@ before acceptance, if the user decides to.
 - **Triage sees each table's columns.** Name and one-line description per column, read from
   the Engine's schema files, next to the table descriptions from the index. The LLM can then
   see that no table has, for example, a marketing-channel column (Q5), and rewrite
-  questions in the tables' own terms.
+  questions in the tables' own terms. The columns alone didn't stop Q5 being answered
+  with signup device as a stand-in, so the LLM also lists the parts of the question no
+  table holds (`missing`), and code refuses any reply where that list isn't empty (item 20).
 - **No hand-written matching notes to start with.** The churn note is dropped: it
   contradicted the index, and was only there while subscriptions was outside v1. The empty
   notes list stays for traps found in testing.

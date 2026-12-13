@@ -34,6 +34,12 @@ REASON_SEVERAL_TABLES = "the bot can't yet combine these kinds of data in one qu
 class RouterReply(BaseModel):
     """The reply the LLM must give, enforced by structured output."""
 
+    # First, so the model names what no table holds before it picks tables
+    # (item 20: question 5 was answered with a stand-in for its split).
+    missing: list[str] = Field(
+        description="The parts of the question that no listed column holds and "
+        "no table description covers, or an empty list."
+    )
     # Plain strings, not a list of the known names: the model must be able to
     # name a table outside the index, so check_route() can catch it.
     tables: list[str] = Field(
@@ -118,6 +124,10 @@ def check_route(reply: RouterReply, known: set[str]) -> tuple[str, list[str], st
     """
     # A refusal wins whatever tables came with it: the safer side.
     if reply.route == "refuse":
+        return "refuse", [], reply.reason.strip()
+    # Something the question needs isn't in any table: refuse, even if the
+    # LLM recommended an answer (item 20). Its reason may be empty here.
+    if any(part.strip() for part in reply.missing):
         return "refuse", [], reply.reason.strip()
     unknown = [name for name in reply.tables if name not in known]
     if unknown:

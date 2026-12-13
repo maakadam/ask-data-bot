@@ -67,11 +67,13 @@ def reply(
     route=None,
     reason="",
     rewritten_question="Total revenue in August 2026.",
+    missing=(),
 ):
     """Return a made-up LLM reply; the route follows the tables if not given."""
     if route is None:
         route = "exploratory" if tables else "refuse"
     return {
+        "missing": list(missing),
         "tables": list(tables),
         "assumptions": list(assumptions),
         "route": route,
@@ -218,6 +220,18 @@ def test_prompt_rules():
     assert "Counts, sums and averages of a table's rows and columns" in rules
 
 
+def test_prompt_has_the_missing_split_example():
+    # Item 20: the measure exists but the split doesn't, so refuse. On another
+    # topic than marketing, so question 5 still tests matching, not memory.
+    examples = build_prompt(TABLES).split("# Examples")[1].split("# Output")[0]
+    assert "Question: What was revenue by customer age group last month?" in examples
+    assert "we don't record customers' age" in examples
+    assert "marketing" not in examples.lower()
+    assert 'missing: ["customer age group"]' in examples
+    contract = build_prompt(TABLES).split("# Output Contract")[1]
+    assert "- missing:" in contract
+
+
 def test_prompt_files_have_only_their_placeholders():
     # str.format would fail on any other brace in the files.
     load_prompt("system.md").format(
@@ -284,6 +298,39 @@ def test_exploratory_without_tables_is_refused_without_a_reason():
 
 def test_exploratory_drops_a_reason():
     assert check(tables=["public.payments"], reason="x")[2] == ""
+
+
+def test_answer_with_a_missing_part_is_refused_with_the_reason():
+    # Item 20: question 5 was answered on users with device as a stand-in.
+    result = check(
+        tables=["public.users"],
+        route="exploratory",
+        missing=["marketing channel"],
+        reason=" we don't record marketing channels. ",
+    )
+    assert result == ("refuse", [], "we don't record marketing channels.")
+
+
+def test_answer_with_a_missing_part_and_no_reason_is_a_plain_refusal():
+    result = check(tables=["public.users"], route="exploratory", missing=["x"])
+    assert result == ("refuse", [], "")
+
+
+def test_blank_missing_parts_are_ignored():
+    result = check(tables=["public.users"], missing=["", "  "])
+    assert result == ("exploratory", ["public.users"], "")
+
+
+def test_a_placeholder_in_missing_is_still_a_gap():
+    # A deliberate choice (item 20 review): no list of placeholder words in
+    # code. The prompt asks for [] instead; a wrong refusal is the safer side.
+    result = check(tables=["public.payments"], missing=["none"])
+    assert result == ("refuse", [], "")
+
+
+def test_missing_comes_first_in_the_reply():
+    # The model writes the fields in order, so it names gaps before tables.
+    assert list(RouterReply.model_fields)[0] == "missing"
 
 
 def test_table_not_loaded_is_refused_for_now():
@@ -373,6 +420,27 @@ def test_refusal_hands_on_only_the_reason():
     }
 
 
+def test_answer_with_a_missing_part_hands_on_only_the_reason():
+    # Item 20: an exploratory reply with a gap leaks nothing to the Engine.
+    llm = FakeLLM(
+        reply(
+            ["public.users"],
+            ["Marketing channel means signup device."],
+            route="exploratory",
+            reason="we don't record marketing channels.",
+            missing=["marketing channel"],
+        )
+    )
+    decision = make_router(llm, TABLES)("Which marketing channel works best?")
+    assert decision == {
+        "route": "refuse",
+        "tables": [],
+        "rewritten_question": "",
+        "assumptions": [],
+        "reason": "we don't record marketing channels.",
+    }
+
+
 def test_unknown_name_from_the_llm_raises():
     llm = FakeLLM(reply(["public.weather"]))
     with pytest.raises(ValueError):
@@ -404,6 +472,10 @@ def test_flow_refusals_with_the_router():
     graph = build_with_router(FakeLLM(reply(route="exploratory")))
     text = answer(graph, make_event("<@U000BOT> Which marketing channel?"))
     assert text == "We don't have that data."
+    gap = reply(["public.users"], missing=["channel"], reason="no channel data.")
+    graph = build_with_router(FakeLLM(gap))
+    text = answer(graph, make_event("<@U000BOT> Which marketing channel?"))
+    assert text == "We don't have that data: no channel data."
 
 
 @pytest.mark.parametrize(
