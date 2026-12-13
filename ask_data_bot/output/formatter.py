@@ -3,6 +3,7 @@
 No LLM writes any of this text, so a number can't change after it was checked.
 """
 
+from ask_data_bot.analysis_date import ANALYSIS_DATE
 from ask_data_bot.intake.guardrails import MAX_QUESTION_LENGTH
 
 BLOCKED_REPLIES = {
@@ -132,7 +133,9 @@ def format_answer(
     query = escape_slack(query.replace("```", "")).strip()
     lines.append("*Query:*")
     lines.append(f"```{query}```" if query else "(no query)")
-    lines.append(f"_Question ID: {question_id}_")
+    lines.append(
+        f"_Data up to {ANALYSIS_DATE.isoformat()} · Question ID: {question_id}_"
+    )
     return "\n".join(lines)
 
 
