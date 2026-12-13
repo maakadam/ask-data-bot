@@ -129,8 +129,8 @@ before acceptance, if the user decides to.
   and stays silent elsewhere. It blocks empty questions and questions over 500 characters,
   each with a fixed reply. A question ID ties every log line of a question together.
   "Working on it…" is posted once a question gets through.
-- **Out:** a per-user allowlist (to be removed from the code: it is switched off and
-  protects nothing). Thread context and follow-ups.
+- **Out:** a per-user allowlist (removed from the code: it was switched off and protected
+  nothing). Thread context and follow-ups.
 
 ### Triage
 
@@ -287,7 +287,6 @@ before acceptance, if the user decides to.
 
 ## Gaps between this spec and the build
 
-- The per-user allowlist is still in the code (Intake).
 - Only payments and users are in the bot, one table per question, with no joins.
 - No Metrics lane and no ✅ label.
 - Triage's code decides the route, there is no rewritten question or refusal reason, and
@@ -298,5 +297,3 @@ before acceptance, if the user decides to.
   table's columns.
 - docs/DECISIONS.md still describes the v1 build as it is (`V1_VIEWS`, two tables are "not
   in the bot yet", no joins). Each entry is updated in the PR that changes that code.
-- The analysis date is looked up per view at startup, not hard-coded, and Triage doesn't
-  get it.
