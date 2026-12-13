@@ -38,6 +38,25 @@ def test_check_code_allows_print():
     check_code("print(df)")
 
 
+def test_check_code_allows_ordinary_variable_names():
+    # Re-review R9: the _ and file prefix rules are for attributes and imports.
+    check_code("for _ in range(3):\n    pass\n_tmp = 1\nloaded = 2\nto_plot = df")
+
+
+@pytest.mark.parametrize(
+    "code, rule",
+    [
+        ("x = __builtins__", "use __builtins__"),
+        ("x = df._mgr", "use _mgr"),
+        ("from pandas import read_csv", "use read_csv"),
+        ("import pandas as _pd", "use _pd"),
+    ],
+)
+def test_check_code_still_blocks_attributes_and_imports(code, rule):
+    with pytest.raises(GuardrailError, match=rule):
+        check_code(code)
+
+
 @pytest.mark.parametrize(
     "code, rule",
     [

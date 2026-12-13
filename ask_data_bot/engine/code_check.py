@@ -67,18 +67,35 @@ SECRET_ENV_VARS = (
 MIN_SECRET_LENGTH = 8
 
 
+def raise_blocked(name: str) -> None:
+    """Raise the error for a blocked name or attribute."""
+    raise GuardrailError(
+        f"Don't use {name}: get the data only with execute_sql_query and "
+        "work on the result with pandas."
+    )
+
+
 def check_name(name: str) -> None:
-    """Raise if a name or attribute is not allowed in the generated code."""
+    """Raise if an attribute or imported name is not allowed in the code."""
     blocked = (
         name.startswith("_")
         or name in BLOCKED_NAMES
         or (name.startswith(BLOCKED_PREFIXES) and name not in ALLOWED_TO)
     )
     if blocked:
-        raise GuardrailError(
-            f"Don't use {name}: get the data only with execute_sql_query and "
-            "work on the result with pandas."
-        )
+        raise_blocked(name)
+
+
+def check_variable(name: str) -> None:
+    """Raise if a plain name (a variable or builtin) is not allowed.
+
+    Only blocked names and names starting with ``__`` (``__import__``). The
+    ``_`` and file prefix rules are for attributes and imports: a variable
+    named ``_``, ``_tmp`` or ``loaded`` is the code's own, and a file
+    function can only be reached as an attribute or an import.
+    """
+    if name.startswith("__") or name in BLOCKED_NAMES:
+        raise_blocked(name)
 
 
 def check_code(code: str) -> None:
@@ -122,7 +139,7 @@ def check_code(code: str) -> None:
                     "math are allowed."
                 )
         if isinstance(node, ast.Name):
-            check_name(node.id)
+            check_variable(node.id)
         elif isinstance(node, ast.Attribute):
             if node.attr in BLOCKED_ATTRIBUTES:
                 raise GuardrailError(
