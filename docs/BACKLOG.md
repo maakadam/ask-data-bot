@@ -24,29 +24,6 @@ as given, so 6 and 7 keep theirs. Item 8 (PandasAI in a Docker sandbox) left v1 
 docs/MVP.md: running without it is an accepted risk (MVP, Engine), and it is the later fix.
 Its number isn't reused.
 
-## 10. Triage handoff
-
-- **Branch:** `refactor/triage-handoff`
-- **Goal:** the LLM recommends the route and the code checks it; Triage passes on one handoff
-  (the table in MVP, Triage) with a rewritten question and a refusal reason.
-- **Closes:** "Triage's code decides the route, there is no rewritten question or refusal
-  reason, and the Engine gets only the question" (the rest of that gap is in item 17).
-- **May touch:** `ask_data_bot/triage/` (prompts included), `graph.py` (`TriageDecision` and
-  the state), `ask_data_bot/engine/reasoner.py` (what it is given), `output/formatter.py` (the
-  refusal reply), tests.
-- **Out of scope:** the verified route doing anything (item 13), the answer template (item
-  12), several tables in one question (item 17), the confirm step.
-- **Done when:**
-  - One LLM call returns tables, assumptions, a recommended route (`exploratory` or
-    `refuse`), a reason for a refusal and the rewritten question.
-  - The code checks: table names in the index, an answer needs a table, else refuse; plus the
-    temporary rule above. A bad LLM reply still ends in "couldn't answer".
-  - The Engine gets the rewritten question, the tables and Triage's assumptions.
-  - A refusal reads "We don't have that data: {reason}", escaped for Slack, or "We don't
-    have that data." without a reason.
-  - The churn note and the fixed suggestion are gone; the empty notes list stays.
-  - Offline tests with a fake LLM cover each check.
-
 ## 11. Triage sees columns
 
 - **Branch:** `fix/triage-columns`
@@ -340,3 +317,26 @@ Before the backlog: graph skeleton with real Intake and Output (PR #4).
   - Every answer's footer says "Data up to 2026-09-24 · Question ID: …", and the date is no
     longer a line in the assumptions.
   - Offline tests cover the date in the Triage prompt, the Engine question and the footer.
+
+### 10. Triage handoff (PR #15)
+
+- **Branch:** `refactor/triage-handoff`
+- **Goal:** the LLM recommends the route and the code checks it; Triage passes on one handoff
+  (the table in MVP, Triage) with a rewritten question and a refusal reason.
+- **Closes:** "Triage's code decides the route, there is no rewritten question or refusal
+  reason, and the Engine gets only the question" (the rest of that gap is in item 17).
+- **May touch:** `ask_data_bot/triage/` (prompts included), `graph.py` (`TriageDecision` and
+  the state), `ask_data_bot/engine/reasoner.py` (what it is given), `output/formatter.py` (the
+  refusal reply), tests.
+- **Out of scope:** the verified route doing anything (item 13), the answer template (item
+  12), several tables in one question (item 17), the confirm step.
+- **Done when:**
+  - One LLM call returns tables, assumptions, a recommended route (`exploratory` or
+    `refuse`), a reason for a refusal and the rewritten question.
+  - The code checks: table names in the index, an answer needs a table, else refuse; plus the
+    temporary rule above. A bad LLM reply still ends in "couldn't answer".
+  - The Engine gets the rewritten question, the tables and Triage's assumptions.
+  - A refusal reads "We don't have that data: {reason}", escaped for Slack, or "We don't
+    have that data." without a reason.
+  - The churn note and the fixed suggestion are gone; the empty notes list stays.
+  - Offline tests with a fake LLM cover each check.
