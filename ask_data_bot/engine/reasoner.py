@@ -175,9 +175,13 @@ def result_to_text(response) -> str | None:
         table = response.value
         if isinstance(table, pd.Series):
             table = table.to_frame()
-        # A groupby result keeps its group keys in a named index: make them
-        # columns. An unnamed index (after a sort, say) is only row numbers.
-        if any(name is not None for name in table.index.names):
+        # Keep labels in the index as a column: group keys from a groupby, or
+        # the column names from df[["a", "b"]].sum(). Only plain row numbers
+        # (one unnamed integer level, also after a sort) are dropped.
+        row_numbers = table.index.names == [None] and pd.api.types.is_integer_dtype(
+            table.index
+        )
+        if not row_numbers:
             table = table.reset_index()
         text = table.to_string(index=False)
         # An empty table is no answer (a period with no data), like a NaN.

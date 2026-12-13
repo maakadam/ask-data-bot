@@ -67,6 +67,13 @@ def test_result_to_text_keeps_group_labels():
         assert "card" in text and "paypal" in text and "method" in text
 
 
+def test_result_to_text_keeps_labels_from_an_unnamed_index():
+    # Re-review R7: a sum over several columns has their names as its index.
+    table = pd.DataFrame({"revenue": [1.0, 2.0], "refunds": [3.0, 4.0]})
+    text = result_to_text(DataFrameResponse(table[["revenue", "refunds"]].sum()))
+    assert "revenue" in text and "refunds" in text
+
+
 def test_result_to_text_drops_row_numbers_after_a_sort():
     # Review F6: a sorted table has a plain index, not a group label.
     table = pd.DataFrame({"method": ["card", "paypal"], "revenue": [1.0, 2.0]})
