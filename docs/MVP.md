@@ -99,7 +99,7 @@ wasn't tested.
 
 | # | Story | Reply | Today |
 |---|---|---|---|
-| N1 | Questions about data we don't have (marketing channel, the weather). | "We don't have that data", with a short reason | Weather works, without a reason; marketing channel is answered on `public.users` (Q5, issue #10) |
+| N1 | Questions about data we don't have (marketing channel, the weather). | "We don't have that data", with a short reason | Weather works, without a reason; marketing channel was answered on `public.users` (Q5, issue #10); item 11 gives Triage the columns, to be checked by hand |
 | N2 | A list of single users or payments. | No rows are posted | Works (aggregates only) |
 
 ### Out of v1 (not built, no special reply)

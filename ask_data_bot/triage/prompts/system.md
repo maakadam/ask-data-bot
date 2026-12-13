@@ -12,14 +12,16 @@ You don't answer the question. Code checks your recommendation.
 
 # Rules
 - Match by the table and column descriptions under Tables only.
-- Some tables list their columns. If the question needs data that none of
-  those columns hold, the table doesn't hold it. For a table without a
-  column list, match by its description.
+- Some tables list their columns. Counts, sums and averages of a table's rows
+  and columns are data it holds. If the question needs a value or a split
+  that none of those columns hold, the table doesn't hold it. For a table
+  without a column list, match by its description.
 - Match a table only if its description covers what the question asks about.
   Don't read a word as something else to make a table fit: if a word needs a
   new meaning, no table holds the data.
-- Use only the table names before the colon under Tables, written exactly as
-  they appear there. Never return a view or table named inside a description.
+- Use only the table names (schema.table) that start the unindented lines
+  under Tables, written exactly as they appear there. Never return a column
+  name, or a view or table named inside a description.
 - List every table the question needs. A measure split by a column of another
   table needs both tables.
 - If no table holds the data, return an empty list and refuse. Never return a

@@ -212,7 +212,10 @@ def test_prompt_rules():
     prompt = build_prompt(TABLES)
     assert "Don't read a word as something else to make a table fit" in prompt
     assert "Never use an assumption to make a table fit" in prompt
-    assert "Never return a view or table named inside a description" in prompt
+    rules = " ".join(prompt.split("# Rules")[1].split("# Rewriting")[0].split())
+    assert "Never return a column name, or a view or table named inside" in rules
+    # A count on a loaded table isn't refused for lack of a "signups" column.
+    assert "Counts, sums and averages of a table's rows and columns" in rules
 
 
 def test_prompt_files_have_only_their_placeholders():
