@@ -59,6 +59,8 @@ def test_each_query_is_one_named_select(metric_id):
     assert ";" not in sql
     assert re.search(r"\bAS \w+\n", sql)
     assert f"FROM {METRICS[metric_id]['table']}" in sql
+    # The reply's "I read this as:" line.
+    assert METRICS[metric_id]["read_as"].endswith(".")
 
 
 def test_the_number_keeps_its_name_in_the_reply():
@@ -86,13 +88,6 @@ def test_no_single_number_is_no_answer(table):
     assert result["ok"] is False
     assert result["label"] == "✅"
     assert result["result"] == ""
-
-
-@pytest.mark.parametrize("metric_id", sorted(METRICS))
-def test_each_metric_has_a_fixed_reading(metric_id):
-    """The reply's "I read this as:" line for a verified answer."""
-    read_as = METRICS[metric_id]["read_as"]
-    assert read_as.strip() and read_as.endswith(".")
 
 
 def test_last_month_reading_names_the_last_complete_month():

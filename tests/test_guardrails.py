@@ -156,35 +156,39 @@ def test_check_sql_blocks_a_join_off_the_keys(sql):
         check_sql(sql, *REGION_VIEWS)
 
 
-def test_join_error_names_the_keys_or_says_none():
-    with pytest.raises(GuardrailError, match="payments.subscription_id = "):
-        check_sql("SELECT COUNT(*) FROM payments p, users u", *REGION_VIEWS)
-    with pytest.raises(GuardrailError, match="none, so never join"):
-        check_sql(
+@pytest.mark.parametrize(
+    "sql, views, rule",
+    [
+        # The join error names the keys, or says there are none.
+        (
             "SELECT COUNT(*) FROM payments p, users u",
-            PAYMENTS | USERS,
-            set(),
-            set(),
-        )
-
-
-def test_check_sql_blocks_a_join_to_a_table_not_named():
-    sql = (
-        "SELECT u.country, COUNT(*) FROM sessions x "
-        "JOIN users u ON u.user_id = x.user_id GROUP BY u.country"
-    )
-    with pytest.raises(GuardrailError, match="not sessions"):
-        check_sql(sql, *REGION_VIEWS)
-
-
-def test_check_sql_blocks_an_id_from_a_joined_table_in_the_output():
-    sql = (
-        "SELECT s.user_id, SUM(p.amount_usd) FROM payments p "
-        "JOIN subscriptions s ON s.subscription_id = p.subscription_id "
-        "GROUP BY s.user_id"
-    )
-    with pytest.raises(GuardrailError, match="ID column user_id"):
-        check_sql(sql, *REGION_VIEWS)
+            REGION_VIEWS,
+            "payments.subscription_id = ",
+        ),
+        (
+            "SELECT COUNT(*) FROM payments p, users u",
+            (PAYMENTS | USERS, set(), set()),
+            "none, so never join",
+        ),
+        (
+            "SELECT u.country, COUNT(*) FROM sessions x "
+            "JOIN users u ON u.user_id = x.user_id GROUP BY u.country",
+            REGION_VIEWS,
+            "not sessions",
+        ),
+        # An ID from a joined table in the output.
+        (
+            "SELECT s.user_id, SUM(p.amount_usd) FROM payments p "
+            "JOIN subscriptions s ON s.subscription_id = p.subscription_id "
+            "GROUP BY s.user_id",
+            REGION_VIEWS,
+            "ID column user_id",
+        ),
+    ],
+)
+def test_check_sql_blocks_a_join_with_its_reason(sql, views, rule):
+    with pytest.raises(GuardrailError, match=rule):
+        check_sql(sql, *views)
 
 
 @pytest.mark.parametrize(

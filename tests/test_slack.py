@@ -59,10 +59,16 @@ class BrokenGraph:
         raise RuntimeError("bug")
 
 
-def test_answer_posts_working_then_answer_then_query_in_thread():
-    """An answered question gets "working on it", the answer, then its query."""
+def test_answer_posts_working_then_answer_then_query_in_thread(caplog):
+    """An answered question gets "working on it", the answer, then its query.
+
+    Each post that reaches Slack is logged, so the trace ends at the reply.
+    """
     client = FakeClient()
-    handle_mention(build(), make_event("<@U000BOT> what was revenue?"), client)
+    with caplog.at_level("INFO", logger="ask_data_bot"):
+        handle_mention(build(), make_event("<@U000BOT> what was revenue?"), client)
+    for kind in ("working", "reply", "query"):
+        assert f"step=slack decision=posted kind={kind}" in caplog.text
     assert client.posts[0]["text"] == WORKING_ON_IT
     assert "Revenue: $1,234.00" in client.posts[1]["text"]
     assert "SELECT" not in client.posts[1]["text"]
@@ -131,17 +137,6 @@ def test_network_error_on_working_post_still_answers(caplog):
     assert client.posts[1]["text"].startswith("*Query:*")
     assert "decision=post_failed kind=working error=TimeoutError" in caplog.text
     assert "step=engine decision=ok" in caplog.text
-
-
-def test_posts_are_logged(caplog):
-    """Each post that reaches Slack is logged, so the trace ends at the reply."""
-    with caplog.at_level("INFO", logger="ask_data_bot"):
-        handle_mention(
-            build(), make_event("<@U000BOT> what was revenue?"), FakeClient()
-        )
-    assert "step=slack decision=posted kind=working" in caplog.text
-    assert "step=slack decision=posted kind=reply" in caplog.text
-    assert "step=slack decision=posted kind=query" in caplog.text
 
 
 def test_no_query_post_when_the_answer_post_failed(caplog):
