@@ -32,7 +32,9 @@ Its number isn't reused.
 - **May touch:** `ask_data_bot/engine/reasoner.py`, `ask_data_bot/output/`, tests.
 - **Out of scope:** charts, percentages.
 - **Done when:**
-  - A table over 100 rows is posted cut at 100, with "showing 100 of N rows"; no length cap.
+  - A table over 100 rows is posted cut at 100, with "showing 100 of N rows"; no length cap
+    that refuses. Widened in review: a result over 8,000 characters is cut too, with a note,
+    since a reply over Slack's message limit isn't posted at all.
   - An empty result or a NaN replies "No data for that period."
   - PandasAI is told to answer as a number, text or table, never a chart.
   - An answer still needs at least one checked query that ran.

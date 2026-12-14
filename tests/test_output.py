@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 
 from ask_data_bot.output.formatter import (
+    MAX_RESULT_CHARS,
     format_answer,
     format_couldnt_answer,
     format_number,
@@ -90,6 +91,31 @@ def test_format_result_long_table_is_cut_at_100_rows():
     assert lines[-1] == "_Showing 100 of 1,234 rows._"
 
 
+def test_format_result_wide_table_is_cut_to_fit_one_message():
+    # Review finding 1: 100 wide rows could pass Slack's message limit.
+    table = pd.DataFrame({"name": ["x" * 200] * 100, "n": range(100)})
+    text = format_result(table)
+    lines = text.splitlines()
+    assert len(text) < MAX_RESULT_CHARS + 100
+    assert lines[0] == "```" and lines[-2] == "```"
+    shown = len(lines) - 4  # fences, header and the note
+    assert 0 < shown < 100
+    assert lines[-1] == f"_Showing {shown} of 100 rows._"
+
+
+def test_format_result_long_text_is_cut_to_fit_one_message():
+    text = "\n".join(f"line {n}" for n in range(5000))
+    result = format_result(text)
+    assert len(result) <= MAX_RESULT_CHARS + 50
+    assert result.endswith("\n_Cut to fit one message._")
+    assert result.splitlines()[-2].startswith("line ")  # cut at a line end
+
+
+def test_format_result_short_text_is_not_cut():
+    text = "x" * MAX_RESULT_CHARS
+    assert format_result(text) == text
+
+
 @pytest.mark.parametrize(
     "result",
     [
@@ -103,6 +129,11 @@ def test_format_result_long_table_is_cut_at_100_rows():
 )
 def test_format_result_no_data(result):
     assert format_result(result) == "No data for that period."
+
+
+def test_format_result_infinity_is_not_no_data():
+    # A ratio divided by zero: the period has data (review finding 2).
+    assert format_result(float("inf")) == "inf"
 
 
 def test_format_result_some_empty_cells_are_data():

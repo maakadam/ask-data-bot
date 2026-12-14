@@ -27,6 +27,12 @@ NO_DATA = "No data for that period."
 # A longer table is posted cut at this many rows, with a note saying so.
 MAX_TABLE_ROWS = 100
 
+# A longer result is cut at a line end, with a note. Slack refuses a message
+# over about 40,000 characters, and the asker would get no reply at all.
+MAX_RESULT_CHARS = 8000
+
+TEXT_CUT_NOTE = "_Cut to fit one message._"
+
 # The first line of an answer, by the label the lane set. An unknown label
 # gets the 🔍 line, so an answer is never shown as verified by mistake.
 LABEL_LINES = {
@@ -118,13 +124,37 @@ def is_no_data(result) -> bool:
     -------
     bool
         True for a table with no rows, a table of only empty cells (a SUM over
-        no rows gives NULL) or a number that isn't finite (NaN).
+        no rows gives NULL) or a NaN. An infinity (a division by zero) is not
+        an empty period: it shows as it is.
     """
     if isinstance(result, pd.DataFrame):
         return result.empty or bool(result.isna().all(axis=None))
     if isinstance(result, Number) and not isinstance(result, bool):
-        return not math.isfinite(float(result))
+        return math.isnan(float(result))
     return False
+
+
+def cut_text(text: str) -> str:
+    """Cut text to at most ``MAX_RESULT_CHARS``, at the last line end.
+
+    Parameters
+    ----------
+    text : str
+        The text to cut.
+
+    Returns
+    -------
+    str
+        The text as it is when short enough; otherwise its whole lines up to
+        the limit (or the first ``MAX_RESULT_CHARS`` characters of one long
+        line).
+    """
+    if len(text) <= MAX_RESULT_CHARS:
+        return text
+    text = text[:MAX_RESULT_CHARS]
+    if "\n" in text:
+        text = text.rsplit("\n", 1)[0]
+    return text
 
 
 def format_result(result) -> str:
@@ -142,26 +172,33 @@ def format_result(result) -> str:
         text as it is; a number with ``format_number``; a table of one cell
         as ``name: value`` (for example ``revenue_usd: 97,036``); any other
         table with its numbers formatted, in a code block, cut at
-        ``MAX_TABLE_ROWS`` rows with a note that says so.
+        ``MAX_TABLE_ROWS`` rows. A table or text over ``MAX_RESULT_CHARS``
+        is cut too. A note says when anything was cut.
     """
     if is_no_data(result):
         return NO_DATA
-    if isinstance(result, pd.DataFrame):
-        if result.shape == (1, 1):
-            name, value = result.columns[0], format_cell(result.iat[0, 0])
-            # An unnamed column (0 from a pandas Series) is no label.
-            if isinstance(name, str) and name.strip():
-                return f"{name}: {value}"
-            return str(value)
+    if isinstance(result, pd.DataFrame) and result.shape != (1, 1):
         table = result.head(MAX_TABLE_ROWS).map(format_cell)
-        text = f"```\n{table.to_string(index=False)}\n```"
-        if len(result) > MAX_TABLE_ROWS:
-            total = format_number(len(result))
-            text += f"\n_Showing {MAX_TABLE_ROWS} of {total} rows._"
+        lines = cut_text(table.to_string(index=False)).splitlines()
+        text = "```\n" + "\n".join(lines) + "\n```"
+        # The first line is the header; the rest are rows.
+        shown = max(len(lines) - 1, 0)
+        if shown < len(result):
+            text += f"\n_Showing {shown:,} of {len(result):,} rows._"
         return text
-    if isinstance(result, Number):
+    if isinstance(result, pd.DataFrame):
+        name, value = result.columns[0], format_cell(result.iat[0, 0])
+        # An unnamed column (0 from a pandas Series) is no label.
+        text = f"{name}: {value}"
+        if not (isinstance(name, str) and name.strip()):
+            text = str(value)
+    elif isinstance(result, Number):
         return format_number(result)
-    return str(result)
+    else:
+        text = str(result)
+    if len(text) > MAX_RESULT_CHARS:
+        return f"{cut_text(text)}\n{TEXT_CUT_NOTE}"
+    return text
 
 
 def format_blocked(reason: str) -> str | None:

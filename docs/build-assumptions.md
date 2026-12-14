@@ -25,7 +25,7 @@ One line each: assumptions not covered by the prompt or docs.
 - `V1_SUGGESTION` (the sentence after every refusal) is written by hand from the two v1 table descriptions; update it when `V1_VIEWS` changes. It lives in `triage/index.py`, not in `output/formatter.py`, because item 5 doesn't touch the output; the formatter adds it after the refusal text as before.
 - The prompt examples are made up, and none is one of the manual-test questions or close to one, so the manual check tests matching, not memory.
 - The prompt files are read once when the Router is built, so a missing file stops the bot at startup, not on the first question.
-- Since item 15, the only length limit is Slack's own (about 40,000 characters a message): 100 rows of an aggregate fit unless the table is very wide, and long text from PandasAI is posted as it is.
+- Since item 15, a result is cut at 8,000 characters (whole lines kept; one line longer than that is cut mid-line), on top of the 100-row cut; the escaping for Slack after the cut can add a few characters. A one-cell table counts as text.
 - A table result whose labels are in its index (a pandas groupby) gets them back as columns before it is posted.
 - The Engine model is `ENGINE_MODEL` in `main.py` (`gpt-4.1-mini`, like Triage), with a 60-second timeout and PandasAI's `max_retries` at 2 (default 3), to keep replies fast.
 - The query in the reply is the SQL PandasAI wrote, with its table name (`payments`, not `public.payments`); the "Based on" line names the full view. With several queries in one answer, they are joined with `;`.
