@@ -63,7 +63,7 @@ Found in Acceptance, left for the eval set (user's choice, 2026-12-14):
   decision=no_answer`) and was answered correctly when asked again. The log doesn't say
   which of the Engine's no-answer cases it was.
 - Hand checks not run live: revenue by region last month (joins), revenue per day last month
-  (shown whole), revenue per day since January 2026 (cut at 100 rows), revenue in 2024 (no
+  (shown whole), revenue per day since January 2026 (cut at 100 rows), revenue in 2021 (no
   data), each payment method's share of revenue last month.
 
 ## Done

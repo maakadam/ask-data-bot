@@ -71,8 +71,8 @@ to break the bot.
 - C5. As an analyst, I ask for revenue or signups per month over a year (up to 12 rows).
 - C6. As an analyst, I ask for signups per day over a quarter (about 90 rows), and get the table.
 - C7. As an analyst, I ask for each payment method's share of revenue.
-- C8. As a PM, I ask about a period with no data (for example 2024), and am told there is no
-  data for it.
+- C8. As a PM, I ask about a period with no data (for example 2021; payments start in
+  2022), and am told there is no data for it.
 - C9. As a PM, I ask how many active users we had last month.
 - C10. As a PM, I ask for our trial-to-paid conversion rate, counting only trials that have ended.
 - C11. As an analyst, I ask about subscriptions, plans or churn (monthly churn from missed
