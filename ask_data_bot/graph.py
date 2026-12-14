@@ -30,6 +30,8 @@ class TriageDecision(TypedDict):
     is the question restated (given to the Engine, only shown for verified),
     empty for a refusal. ``reason`` is why it was refused, and may be empty.
     ``metric`` is the checked metric ID for verified, empty otherwise.
+    ``llm_tables`` are the table names the LLM gave, before any check; the
+    log shows them for a refusal, so it can be explained.
     """
 
     route: str
@@ -38,6 +40,7 @@ class TriageDecision(TypedDict):
     assumptions: list[str]
     reason: str
     metric: str
+    llm_tables: list[str]
 
 
 class EngineResult(TypedDict):
@@ -196,6 +199,8 @@ def make_graph(
             assumptions = list(decision["assumptions"])
             reason = str(decision["reason"])
             metric = str(decision["metric"])
+            # Only for the log; a decision without it still works.
+            llm_tables = [str(name) for name in decision.get("llm_tables", [])]
         except Exception as error:  # Any failure becomes "couldn't answer".
             log_step(question_id, "triage", "error", error=type(error).__name__)
             return {"route": "error", "reply": format_couldnt_answer(question_id)}
@@ -206,13 +211,11 @@ def make_graph(
         ):
             log_step(question_id, "triage", "error", error="invalid_decision")
             return {"route": "error", "reply": format_couldnt_answer(question_id)}
-        log_step(
-            question_id,
-            "triage",
-            route,
-            tables=",".join(tables) or "-",
-            metric=metric or "-",
-        )
+        details = {"tables": ",".join(tables) or "-", "metric": metric or "-"}
+        if route == "refuse":
+            # The tables the LLM named, so a refusal in code can be explained.
+            details["llm_tables"] = ",".join(llm_tables) or "-"
+        log_step(question_id, "triage", route, **details)
         if route == "refuse":
             return {"route": route, "tables": [], "reply": format_refusal(reason)}
         return {

@@ -228,6 +228,8 @@ def make_router(llm, tables: list[dict] | None = None):
         messages = [("system", prompt), ("human", request.format(question=question))]
         reply = router_llm.invoke(messages)
         route, checked_tables, reason = check_route(reply, known)
+        # As the LLM gave them, for the log: check_route drops them on refusal.
+        llm_tables = list(reply.tables)
         if route == "refuse":
             return {
                 "route": route,
@@ -236,6 +238,7 @@ def make_router(llm, tables: list[dict] | None = None):
                 "assumptions": [],
                 "reason": reason,
                 "metric": "",
+                "llm_tables": llm_tables,
             }
         metric = check_metric(reply, checked_tables)
         if metric:
@@ -248,6 +251,7 @@ def make_router(llm, tables: list[dict] | None = None):
                 "assumptions": [],
                 "reason": "",
                 "metric": metric,
+                "llm_tables": llm_tables,
             }
         # Without a rewrite the Engine gets the user's own words.
         rewritten = reply.rewritten_question.strip() or question
@@ -258,6 +262,7 @@ def make_router(llm, tables: list[dict] | None = None):
             "assumptions": list(reply.assumptions),
             "reason": "",
             "metric": "",
+            "llm_tables": llm_tables,
         }
 
     return triage

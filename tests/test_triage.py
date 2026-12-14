@@ -3,6 +3,7 @@
 Offline: no LLM calls. The questions are the made-up test questions.
 """
 
+import logging
 import re
 
 import pytest
@@ -530,6 +531,7 @@ def test_verified_hands_on_the_metric_and_its_fixed_reading():
         "assumptions": [],
         "reason": "",
         "metric": "revenue_last_month",
+        "llm_tables": ["public.payments"],
     }
 
 
@@ -552,6 +554,7 @@ def test_answer_hands_on_the_rewrite_tables_and_assumptions():
         "assumptions": ["Revenue means payments."],
         "reason": "",
         "metric": "",
+        "llm_tables": ["public.payments"],
     }
     assert llm.schema is RouterReply
 
@@ -578,6 +581,7 @@ def test_refusal_hands_on_only_the_reason():
         "assumptions": [],
         "reason": "We have no marketing channel data.",
         "metric": "",
+        "llm_tables": [],
     }
 
 
@@ -600,7 +604,20 @@ def test_answer_with_a_missing_part_hands_on_only_the_reason():
         "assumptions": [],
         "reason": "we don't record marketing channels.",
         "metric": "",
+        "llm_tables": ["public.users"],
     }
+
+
+def test_code_refusal_hands_on_the_llm_tables_as_given():
+    # Item 16 hand check: a refusal in code must be explainable from the log,
+    # so the names the LLM gave go on, a _latest view unchanged.
+    names = ["public.trials", "ml.trial_snapshot_latest"]
+    llm = FakeLLM(reply(names))
+    decision = make_router(llm, load_index())("Trial conversion by device?")
+    assert decision["route"] == "refuse"
+    assert decision["tables"] == []
+    assert decision["reason"] == REASON_SEVERAL_TABLES
+    assert decision["llm_tables"] == names
 
 
 def test_unknown_name_from_the_llm_raises():
@@ -656,6 +673,19 @@ def test_flow_refusals_with_the_router():
     graph = build_with_router(FakeLLM(gap))
     text = answer(graph, make_event("<@U000BOT> Which marketing channel?"))
     assert text == "We don't have that data: no channel data."
+
+
+def test_flow_logs_the_llm_tables_of_a_code_refusal(caplog):
+    llm = FakeLLM(reply(["public.trials", "ml.trial_snapshot"]))
+    graph = make_graph(
+        make_router(llm, load_index()), fake_engine, fake_metrics, {CHANNEL}
+    )
+    with caplog.at_level(logging.INFO, logger="ask_data_bot"):
+        answer(graph, make_event("<@U000BOT> Trial conversion by device?"))
+    lines = [r.getMessage() for r in caplog.records if "step=triage" in r.getMessage()]
+    assert len(lines) == 1
+    assert "decision=refuse tables=-" in lines[0]
+    assert "llm_tables=public.trials,ml.trial_snapshot" in lines[0]
 
 
 @pytest.mark.parametrize(
