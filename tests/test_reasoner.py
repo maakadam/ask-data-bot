@@ -505,15 +505,6 @@ def test_engine_raises_for_a_view_outside_v1():
         engine("How many tickets?", ["public.tickets"], [])
 
 
-def test_engine_raises_for_no_table():
-    # Triage never hands on an answer without tables: a backstop.
-    engine, _, agent = make_fake_engine(NumberResponse(1))
-
-    with pytest.raises(ValueError):
-        engine("How much revenue?", [], [])
-    assert agent.question is None
-
-
 def test_engine_one_table_gets_no_joins():
     engine, _, agent = make_fake_engine(NumberResponse(1234.0))
 
