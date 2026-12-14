@@ -1,10 +1,67 @@
 """Tests of the Output templates. Offline; all values are made up."""
 
+from decimal import Decimal
+
+import numpy as np
+import pandas as pd
+import pytest
+
 from ask_data_bot.output.formatter import (
     format_answer,
     format_couldnt_answer,
+    format_number,
     format_query,
+    format_result,
 )
+
+
+@pytest.mark.parametrize(
+    "value, text",
+    [
+        (97036, "97,036"),
+        (np.int64(97036), "97,036"),
+        (97036.0, "97,036"),
+        (Decimal("97036.00"), "97,036"),
+        (1234.5, "1,234.5"),
+        (1234567.123456, "1,234,567.1235"),
+        (0.53317, "0.533"),
+        (0.00004, "0.00004"),
+        (-0.00001, "-0.00001"),
+        (0.0, "0"),
+        (-0.0, "0"),
+        (True, "True"),
+    ],
+)
+def test_format_number(value, text):
+    assert format_number(value) == text
+
+
+def test_format_result_text_stays_as_it_is():
+    assert format_result("Revenue was $1,234.") == "Revenue was $1,234."
+
+
+def test_format_result_number():
+    assert format_result(1234.0) == "1,234"
+
+
+def test_format_result_one_cell_keeps_its_label():
+    table = pd.DataFrame({"revenue_usd": [Decimal("97036.00")]})
+    assert format_result(table) == "revenue_usd: 97,036"
+
+
+def test_format_result_table_has_separators_in_its_cells():
+    table = pd.DataFrame({"method": ["card", "paypal"], "revenue_usd": [90000.5, None]})
+    lines = format_result(table).splitlines()
+    assert lines[0] == "```" and lines[-1] == "```"
+    assert lines[1].split() == ["method", "revenue_usd"]
+    assert lines[2].split() == ["card", "90,000.5"]
+    assert lines[3].split() == ["paypal"]  # an empty cell stays blank
+
+
+def test_answer_formats_a_raw_table():
+    table = pd.DataFrame({"device": ["iOS", "Web"], "signups": [1234, 5678]})
+    reply = format_answer("🔍", "Q.", table, ["t"], [], "abc123")
+    assert "```\n" in reply and "1,234" in reply and "5,678" in reply
 
 
 def make_answer(label="🔍", assumptions=()):
