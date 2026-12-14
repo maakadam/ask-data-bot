@@ -1,7 +1,7 @@
 # PandasAI v3 schema for public.payments, written by hand for v1 from
 # ai-analyst-start's knowledge/beam/payments.yaml (commit 2aee4fe).
-# Left out: the renewal and churn measures (they need public.subscriptions and a
-# window function), the derived dimensions, the joins and the golden queries.
+# Left out: the renewal and churn measures (they need public.subscriptions),
+# the derived dimensions, the joins and the golden queries.
 # No connection here: the Engine adds the read-only login from env vars.
 # role is ours: PandasAI ignores it, and it never reaches
 # its prompt. No double quotes in the description: PandasAI puts it inside a
@@ -16,8 +16,8 @@ description: |
   - paying_subscriptions = COUNT(DISTINCT subscription_id) of the payments in the period: subscriptions with at least one payment. Some monthly subscriptions are charged twice in a month, so always count distinct subscription_id, never payment rows.
   Rules:
   - A period includes its start and excludes its end: payment_date >= start AND payment_date < end.
-  - Query only this table, and return only aggregates: no joins, no WITH, no window functions, no single rows. IDs may only be counted.
-  - Use payment_date by day or coarser, straight in the function: DATE_TRUNC('day' or 'month', payment_date), payment_date::date, EXTRACT(MONTH FROM payment_date), MIN or MAX. TO_CHAR and DATE() are blocked.
+  - Query only this table, and return only aggregates, never single rows. In the output, IDs may only be counted. WITH and window functions are fine.
+  - Never group by payment_date itself: group by DATE_TRUNC('day' or 'month', payment_date), payment_date::date or EXTRACT(MONTH FROM payment_date).
   Notes:
   - Monthly revenue jumps in March 2026 because of the price rise from $10 to $12, not because of more subscribers.
   - Annual plans are charged $100 up front, so annual revenue arrives in lumps rather than spread over the year.

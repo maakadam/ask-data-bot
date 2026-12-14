@@ -24,16 +24,14 @@ class EngineDataset(TypedDict):
 
     ``df`` is the PandasAI dataframe (or a fake in tests). ``table_names`` are
     the names a query may use for the view: PandasAI's dataset name and the
-    full view name. ``columns`` are the view's columns, the only ones a query
-    may use. ``id_columns`` are the ID columns, which a query may only count.
-    ``time_columns`` are the timestamp columns, which a query may only group
-    by day or coarser.
+    full view name. ``id_columns`` are the ID columns, which a query may only
+    count in its output. ``time_columns`` are the timestamp columns, which a
+    query may not group by raw.
     """
 
     view: str
     df: object
     table_names: set[str]
-    columns: set[str]
     id_columns: set[str]
     time_columns: set[str]
 
@@ -88,7 +86,6 @@ def load_datasets(connection: dict) -> dict[str, EngineDataset]:
             "view": view,
             "df": df,
             "table_names": {schema.name, view},
-            "columns": {c["name"] for c in data["columns"]},
             "id_columns": {c["name"] for c in data["columns"] if c.get("role") == "id"},
             "time_columns": {
                 c["name"] for c in data["columns"] if c["type"] == "datetime"

@@ -6,14 +6,6 @@ Offline: the datasets are built, but nothing connects to the database.
 from ask_data_bot.engine.semantic_layer import load_datasets
 
 PAYMENTS = {"payments", "public.payments"}
-PAYMENT_COLUMNS = {
-    "payment_id",
-    "subscription_id",
-    "payment_date",
-    "amount_usd",
-    "method",
-}
-USER_COLUMNS = {"user_id", "signup_date", "country", "device_type"}
 
 # Made-up connection values: nothing connects in these tests.
 FAKE_CONNECTION = {
@@ -31,9 +23,7 @@ def test_load_datasets_builds_one_dataset_per_v1_view():
     assert set(datasets) == {"public.payments", "public.users"}
     payments = datasets["public.payments"]
     assert payments["table_names"] == PAYMENTS
-    assert payments["columns"] == PAYMENT_COLUMNS
     assert payments["id_columns"] == {"payment_id", "subscription_id"}
-    assert datasets["public.users"]["columns"] == USER_COLUMNS
     assert datasets["public.users"]["id_columns"] == {"user_id"}
     assert payments["time_columns"] == {"payment_date"}
     assert datasets["public.users"]["time_columns"] == {"signup_date"}
@@ -62,11 +52,13 @@ def test_schema_has_columns_measures_and_no_joins():
     assert "renewal" not in schema.description
 
 
-def test_schema_descriptions_say_how_to_group_timestamps():
-    # Re-review R8: TO_CHAR and DATE() are blocked, so the prompt names what works.
+def test_schema_rules_match_the_guardrail():
+    # The guardrail allows WITH and window functions, and blocks a GROUP BY on
+    # the raw timestamp, so the prompt names what works instead.
     for dataset in load_datasets(FAKE_CONNECTION).values():
         description = dataset["df"].schema.description
-        assert "DATE_TRUNC" in description and "TO_CHAR" in description
+        assert "no WITH" not in description and "no window" not in description
+        assert "DATE_TRUNC" in description
 
 
 def test_schema_descriptions_have_no_double_quotes():

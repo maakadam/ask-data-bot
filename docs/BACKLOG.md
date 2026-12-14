@@ -24,26 +24,6 @@ as given, so 6 and 7 keep theirs. Item 8 (PandasAI in a Docker sandbox) left v1 
 docs/MVP.md: running without it is an accepted risk (MVP, Engine), and it is the later fix.
 Its number isn't reused.
 
-## 13. Verified lane
-
-- **Branch:** `feature/metrics-lane`
-- **Goal:** three stored metrics answer without an LLM, labelled ✅, and Triage routes a
-  question to one only when it asks for exactly that metric.
-- **Closes:** "No Metrics lane and no ✅ label."
-- **May touch:** `ask_data_bot/verified/`, `ask_data_bot/triage/` (the metric list and its
-  check), `graph.py` (the Metrics node and branch), `main.py`, tests.
-- **Out of scope:** parameters, more metrics, a SQL guardrail on the stored queries.
-- **Done when:**
-  - `total_users`, `total_revenue` and `revenue_last_month`, each one fixed SQL query, checked
-    by hand against the database before it goes in (`revenue_last_month` gives $97,036).
-  - They run on the read-only role through the Engine's connection; no question text reaches
-    them.
-  - Triage may recommend `verified` with a metric ID; the code accepts it only for an ID in
-    the list, with that metric's table, and sends anything else to the exploratory lane.
-  - Metrics returns the same lane result as the Engine, labelled ✅, with the stored query.
-  - Offline tests with a fake database and a fake LLM cover each metric and the check.
-  - You check by hand in the test channel that question 1 gets ✅ and $97,036.
-
 ## 14. Simple Engine checks
 
 - **Branch:** `refactor/simple-engine-checks`
@@ -364,3 +344,23 @@ Before the backlog: graph skeleton with real Intake and Output (PR #4).
   - A small number isn't rounded to `0`: 0.00004 shows as such, not as `0` or `-0`.
   - Text, number and table answers are formatted only in `output/formatter.py`.
   - Offline tests cover a number, a text and a table answer.
+
+### 13. Verified lane (PR #20)
+
+- **Branch:** `feature/metrics-lane`
+- **Goal:** three stored metrics answer without an LLM, labelled ✅, and Triage routes a
+  question to one only when it asks for exactly that metric.
+- **Closes:** "No Metrics lane and no ✅ label."
+- **May touch:** `ask_data_bot/verified/`, `ask_data_bot/triage/` (the metric list and its
+  check), `graph.py` (the Metrics node and branch), `main.py`, tests.
+- **Out of scope:** parameters, more metrics, a SQL guardrail on the stored queries.
+- **Done when:**
+  - `total_users`, `total_revenue` and `revenue_last_month`, each one fixed SQL query, checked
+    by hand against the database before it goes in (`revenue_last_month` gives $97,036).
+  - They run on the read-only role through the Engine's connection; no question text reaches
+    them.
+  - Triage may recommend `verified` with a metric ID; the code accepts it only for an ID in
+    the list, with that metric's table, and sends anything else to the exploratory lane.
+  - Metrics returns the same lane result as the Engine, labelled ✅, with the stored query.
+  - Offline tests with a fake database and a fake LLM cover each metric and the check.
+  - You check by hand in the test channel that question 1 gets ✅ and $97,036.

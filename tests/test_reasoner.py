@@ -15,6 +15,7 @@ from pandasai.core.response import (
     NumberResponse,
     StringResponse,
 )
+from pandasai.exceptions import CodeExecutionError
 
 from ask_data_bot.engine.guardrails import GuardrailError
 from ask_data_bot.engine.reasoner import (
@@ -28,7 +29,6 @@ from ask_data_bot.engine.reasoner import (
 
 PAYMENTS = {"payments", "public.payments"}
 PAYMENT_IDS = {"payment_id", "subscription_id"}
-PAYMENT_COLUMNS = PAYMENT_IDS | {"payment_date", "amount_usd", "method"}
 
 
 # --- Results ---
@@ -120,7 +120,6 @@ def local_agent(tmp_path, monkeypatch):
             "view": "public.payments",
             "df": df,
             "table_names": {name},
-            "columns": {"payment_id", "amount_usd", "method"},
             "id_columns": {"payment_id"},
             "time_columns": set(),
         }
@@ -141,7 +140,7 @@ def test_guarded_agent_runs_and_records_an_allowed_query(local_agent):
     assert agent.queries == [sql]
 
 
-def test_guarded_agent_runs_checked_code(local_agent):
+def test_guarded_agent_runs_the_code(local_agent):
     agent, name = local_agent
     code = (
         f"df = execute_sql_query('SELECT SUM(amount_usd) AS total FROM {name}')\n"
@@ -155,15 +154,25 @@ def test_guarded_agent_runs_checked_code(local_agent):
     assert agent.last_result.to_dict("list") == {"total": [122.0]}
 
 
-def test_guarded_agent_blocks_code_before_it_runs(local_agent, tmp_path):
-    agent, _ = local_agent
-    marker = tmp_path / "ran.txt"
-    code = f"import os\nopen({str(marker)!r}, 'w').write('ran')"
+def test_guarded_agent_keeps_only_the_last_runs_queries(local_agent):
+    # A retry runs the code again: the failed run's queries don't count.
+    agent, name = local_agent
+    good = f"SELECT COUNT(*) AS n FROM {name}"
+    failing = (
+        f"execute_sql_query({good!r})\n"
+        f"execute_sql_query('SELECT payment_id FROM {name}')"
+    )
+    retry = (
+        f"df = execute_sql_query({good!r})\n"
+        "result = {'type': 'number', 'value': int(df['n'].iloc[0])}"
+    )
 
-    with pytest.raises(GuardrailError, match="import os"):
-        agent.execute_code(code)
+    # PandasAI wraps the GuardrailError of the second query.
+    with pytest.raises(CodeExecutionError):
+        agent.execute_code(failing)
+    agent.execute_code(retry)
 
-    assert not marker.exists()
+    assert agent.queries == [good]
 
 
 def test_guarded_agent_blocks_a_query_before_it_runs(local_agent):
@@ -216,7 +225,6 @@ def make_fake_engine(
         "view": "public.payments",
         "df": df,
         "table_names": PAYMENTS,
-        "columns": PAYMENT_COLUMNS,
         "id_columns": PAYMENT_IDS,
         "time_columns": {"payment_date"},
     }
@@ -327,28 +335,6 @@ def test_engine_returns_not_ok_for_a_blank_result(text):
 
     assert outcome["ok"] is False
     assert outcome["result"] == ""
-
-
-@pytest.mark.parametrize(
-    "response, queries",
-    [
-        # In the answer.
-        (StringResponse("It is made-up-slack-secret"), ("SELECT 1 FROM payments",)),
-        # In the query, through a SQL string.
-        (
-            NumberResponse(0),
-            ("SELECT COUNT(*) FROM payments WHERE method = 'made-up-slack-secret'",),
-        ),
-    ],
-)
-def test_engine_never_posts_a_secret(monkeypatch, response, queries):
-    monkeypatch.setenv("SLACK_BOT_TOKEN", "made-up-slack-secret")
-    engine, _, _ = make_fake_engine(response, queries)
-
-    outcome = engine("How many payments?", ["public.payments"], [])
-
-    assert outcome["ok"] is False
-    assert outcome["result"] == "" and outcome["query"] == ""
 
 
 def test_engine_raises_for_a_view_outside_v1():

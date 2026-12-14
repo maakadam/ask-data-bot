@@ -86,7 +86,7 @@ wasn't tested.
 | C4 | As a PM, I ask how many subscriptions paid in a period. | Not tested |
 | C5 | As an analyst, I ask for revenue or signups per month over a year, and get a table of up to 12 rows. | Not tested |
 | C6 | As an analyst, I ask for signups per day over a quarter (about 90 rows), and get the table. | Blocked: 50-row cap |
-| C7 | As an analyst, I ask for each payment method's share of revenue. | Not tested; may hit the window-function ban |
+| C7 | As an analyst, I ask for each payment method's share of revenue. | Not tested; window functions allowed since item 14 |
 | C8 | As a PM, I ask about a period with no data (for example 2024), and am told there is no data for it. | "Couldn't answer" instead |
 | C9 | As a PM, I ask how many active users we had last month. | "Not in the bot yet" (Q3) |
 | C10 | As a PM, I ask for our trial-to-paid conversion rate, counting only trials that have ended. | "Not in the bot yet" (Q4) |
@@ -290,7 +290,6 @@ before acceptance, if the user decides to.
 ## Gaps between this spec and the build
 
 - Only payments and users are in the bot, one table per question, with no joins.
-- The Engine has the strict guardrail, the code check, the secret search and the
-  50-row / 3,000-character caps; C6 and C8 fail today, C7 may.
+- The Engine has the 50-row / 3,000-character caps; C6 and C8 fail today.
 - docs/DECISIONS.md still describes the v1 build as it is (`V1_VIEWS`, two tables are "not
   in the bot yet", no joins). Each entry is updated in the PR that changes that code.

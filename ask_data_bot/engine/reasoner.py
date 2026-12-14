@@ -20,7 +20,6 @@ from pandasai.core.response import (
 from pandasai_litellm.litellm import LiteLLM
 
 from ask_data_bot.config import ANALYSIS_DATE, last_complete_month
-from ask_data_bot.engine.code_check import check_code, contains_secret
 from ask_data_bot.engine.guardrails import check_sql
 from ask_data_bot.engine.semantic_layer import EngineDataset
 from ask_data_bot.graph import EngineResult
@@ -68,20 +67,20 @@ class GuardedAgent(Agent):
     def __init__(self, dataset: EngineDataset):
         super().__init__(dataset["df"])
         self.table_names = {name.lower() for name in dataset["table_names"]}
-        self.columns = {name.lower() for name in dataset["columns"]}
         self.time_columns = {name.lower() for name in dataset["time_columns"]}
         self.id_columns = {name.lower() for name in dataset["id_columns"]}
         self.queries: list[str] = []
         self.last_result: pd.DataFrame | None = None
 
     def execute_code(self, code: str) -> dict:
-        """Check the generated code, then run it, recording only its queries.
+        """Run the generated code, recording only its own queries.
 
-        A blocked code raises ``GuardrailError``; PandasAI retries with it.
+        The code isn't checked (docs/MVP.md, Engine: no code check); only its
+        queries are. A retry starts with an empty list, so the queries of a
+        failed run don't count.
         """
         self.queries = []
         self.last_result = None
-        check_code(code)
         return super().execute_code(code)
 
     def _execute_sql_query(self, query: str) -> pd.DataFrame:
@@ -90,9 +89,7 @@ class GuardedAgent(Agent):
         This overrides a private PandasAI method (pandasai 3.0.0, pinned):
         it is where the generated code's ``execute_sql_query`` calls land.
         """
-        check_sql(
-            query, self.table_names, self.id_columns, self.columns, self.time_columns
-        )
+        check_sql(query, self.table_names, self.id_columns, self.time_columns)
         result = super()._execute_sql_query(query)
         self.queries.append(query)
         self.last_result = result
@@ -210,7 +207,7 @@ def number_name(value, queries: list[str], last_result) -> str | None:
 
 
 def result_as_text(result) -> str:
-    """Return a plain text copy of a raw result, for the checks only."""
+    """Return a plain text copy of a raw result, for the blank check only."""
     if result is None:
         return ""
     if isinstance(result, pd.DataFrame):
@@ -261,10 +258,6 @@ def make_engine(datasets: dict[str, EngineDataset], agent_factory=GuardedAgent):
         # generated code made it up).
         if not agent.queries:
             result = None
-        # A secret in the answer or the query (generated code can put one in
-        # a SQL string): post nothing of either.
-        if contains_secret(f"{result_as_text(result)}\n{query}"):
-            result, query = None, ""
         # A blank result is no answer: the reply would show nothing.
         if result is not None and not result_as_text(result).strip():
             result = None

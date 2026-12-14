@@ -1,30 +1,18 @@
 """Engine guardrails: every query PandasAI writes is checked before it runs.
 
-The rules: one plain SELECT on the one view Triage picked, using only its own
-columns, whose output columns are all aggregates (COUNT, SUM, AVG, MIN, MAX)
-or GROUP BY keys, that only counts ID columns, and that groups timestamps by
-day or coarser. The read-only database role is the backstop.
+Simple brakes against the LLM's own mistakes (docs/MVP.md, Engine), not
+hardening against an attacker. A query must be one SELECT on the tables
+Triage named; it returns only aggregates, shows ID columns only counted,
+doesn't group by a raw timestamp and doesn't read today's date. Everything
+else is allowed: WITH, window functions, any aggregate or function. The
+read-only database role is the backstop.
 """
-
-import re
 
 import sqlglot
 from sqlglot import exp
 
-# The only aggregates allowed. Others, such as STRING_AGG or ARRAY_AGG, can
-# glue single rows together into one cell.
-ALLOWED_AGGREGATES = (exp.Count, exp.Sum, exp.Avg, exp.Min, exp.Max)
-
-# Today's date in the database is not the analysis date of the data. Postgres
-# also reads these strings as dates relative to today ('today'::date).
+# Today's date in the database is not the analysis date of the data.
 CURRENT_TIME_FUNCTIONS = (exp.CurrentDate, exp.CurrentTimestamp, exp.CurrentTime)
-CURRENT_TIME_WORDS = {"now", "today", "tomorrow", "yesterday"}
-
-# A timestamp may be selected or grouped by day or coarser. Finer than that
-# (the exact time, a SECOND or EPOCH), each group can be a single row.
-# DOW, ISODOW and DOY are the day of the week or year.
-COARSE_TIME_UNITS = {"DAY", "WEEK", "MONTH", "QUARTER", "YEAR", "ISOYEAR"}
-COARSE_TIME_UNITS |= {"DOW", "ISODOW", "DOY"}
 
 
 class GuardrailError(Exception):
@@ -68,49 +56,104 @@ def is_group_key(projection: exp.Expression, position: int, keys: list) -> bool:
     return False
 
 
-def has_own_aggregate(projection: exp.Expression, query: exp.Select) -> bool:
-    """Say whether a selected column holds an aggregate of the query itself.
+def has_aggregate(projection: exp.Expression) -> bool:
+    """Say whether a selected column holds an aggregate.
 
-    An aggregate inside a subquery doesn't count: glued to a row-level value
-    (``country || (SELECT MIN('') FROM users)``) it would let single rows out.
+    An aggregate that is only the function of a window doesn't count, with
+    or without FILTER: ``COUNT(*) OVER ()`` gives a value on every row. After
+    a GROUP BY, ``SUM(SUM(amount_usd)) OVER ()`` still counts, through the
+    inner SUM. An aggregate in a subquery counts too, as docs/MVP.md drops
+    that rule: ``(SELECT SUM(amount_usd) FROM payments)`` is a column.
     """
-    return any(
-        function.find_ancestor(exp.Select) is query
-        for function in projection.find_all(exp.AggFunc)
+    for function in projection.find_all(exp.AggFunc):
+        parent = function.parent
+        if isinstance(parent, exp.Filter):
+            parent = parent.parent
+        if not isinstance(parent, exp.Window):
+            return True
+    return False
+
+
+def group_keys(select: exp.Select) -> list:
+    """Return a SELECT's GROUP BY items, also those in ROLLUP, CUBE and GROUPING SETS."""
+    group = select.args.get("group")
+    if not group:
+        return []
+    keys = list(group.expressions)
+    for kind in ("rollup", "cube", "grouping_sets"):
+        for node in group.args.get(kind) or []:
+            for item in node.expressions:
+                keys.extend(item.expressions if isinstance(item, exp.Tuple) else [item])
+    return keys
+
+
+def aggregates_itself(select: exp.Select) -> bool:
+    """Say whether a SELECT groups, or selects an aggregate."""
+    return bool(select.args.get("group")) or any(
+        has_aggregate(projection) for projection in select.expressions
     )
 
 
-def is_coarse_time(column: exp.Column) -> bool:
-    """Say whether a timestamp column is used by day or coarser.
+def reads_only_aggregates(select: exp.Select, ctes: dict, seen: tuple = ()) -> bool:
+    """Say whether everything a SELECT reads from is already aggregated.
 
-    Either the column is the direct argument (brackets aside) of a cast to
-    date, or of ``DATE_TRUNC`` or ``EXTRACT`` with a unit of a day or more;
-    or it sits inside an aggregate (``MIN``, ``MAX``) of the same SELECT.
-    Arithmetic in between doesn't count: it can turn seconds into days, as in
-    ``DATE_TRUNC('day', DATE '2000-01-01' + (signup_date - ...) * 86400)``.
+    True when each part in its FROM and JOINs is a subquery or one of the
+    query's WITH parts that aggregates itself, or in turn reads only such
+    parts. A real table, or a function such as ``generate_series``, is not.
+
+    Parameters
+    ----------
+    select : sqlglot.exp.Select
+        The SELECT to look at.
+    ctes : dict of str to sqlglot.exp.Expression
+        The query's WITH parts, by name in lower case.
+    seen : tuple of str
+        The WITH parts already followed, so a loop ends.
     """
-    parent = column.parent
-    while isinstance(parent, exp.Paren):
-        parent = parent.parent
-    if isinstance(parent, exp.Cast) and parent.to.is_type("date"):
-        return True
-    if isinstance(parent, (exp.TimestampTrunc, exp.DateTrunc)):
-        return parent.text("unit").upper() in COARSE_TIME_UNITS
-    if isinstance(parent, exp.Extract):
-        return parent.this.name.upper() in COARSE_TIME_UNITS
-    node = parent
-    while node is not None and not isinstance(node, exp.Select):
-        if isinstance(node, exp.AggFunc):
-            return True
-        node = node.parent
-    return False
+    sources = [select.args["from"].this] if select.args.get("from") else []
+    sources += [join.this for join in select.args.get("joins") or []]
+    if not sources:
+        return False
+    for source in sources:
+        name = source.name.lower() if isinstance(source, exp.Table) else ""
+        if isinstance(source, exp.Subquery):
+            inner = source.this
+        elif name in ctes and not source.db and name not in seen:
+            inner, seen = ctes[name], seen + (name,)
+        else:
+            return False
+        if not isinstance(inner, exp.Select):
+            return False
+        if not aggregates_itself(inner) and not reads_only_aggregates(
+            inner, ctes, seen
+        ):
+            return False
+    return True
+
+
+def grouped_expressions(key: exp.Expression, query: exp.Select) -> list:
+    """Return what a GROUP BY key groups by: itself, and the column it names.
+
+    A key may name a selected column by position (``GROUP BY 1``) or by
+    alias. Postgres reads a plain name as a table column first, so the key
+    itself is always returned too.
+    """
+    found = [key]
+    if isinstance(key, exp.Literal) and not key.is_string and key.this.isdigit():
+        position = int(key.this)
+        if 1 <= position <= len(query.expressions):
+            found.append(query.expressions[position - 1].unalias())
+    elif isinstance(key, exp.Column) and not key.table:
+        for projection in query.expressions:
+            if projection.alias.lower() == key.name.lower():
+                found.append(projection.unalias())
+    return found
 
 
 def check_sql(
     sql: str,
     table_names: set[str],
     id_columns: set[str],
-    columns: set[str],
     time_columns: set[str],
 ) -> None:
     """Check a query against the Engine guardrails.
@@ -120,16 +163,13 @@ def check_sql(
     sql : str
         The query PandasAI wants to run.
     table_names : set of str
-        The names the query may use for the view, in lower case.
+        The names the query may use for the tables Triage named, in lower
+        case. Names of the query's own WITH parts are allowed too.
     id_columns : set of str
-        The ID columns, which the query may only use inside ``COUNT``.
-    columns : set of str
-        The view's columns, in lower case. Any other name (except an alias
-        the query defines) is blocked. A table's name or alias used as a
-        column (a whole row, ``u::text``) is always blocked.
+        The ID columns, in lower case. In the output they may only be
+        counted; in WHERE, JOIN and inner queries they may be used freely.
     time_columns : set of str
-        The view's timestamp columns, in lower case. In the selected columns
-        and GROUP BY they may only be used by day or coarser.
+        The timestamp columns, in lower case. GROUP BY may not use one raw.
 
     Raises
     ------
@@ -145,90 +185,63 @@ def check_sql(
     query = statements[0]
     if not isinstance(query, exp.Select):
         raise GuardrailError("Only a single SELECT is allowed.")
-    if query.find(exp.With, exp.Window):
-        raise GuardrailError("Don't use WITH or window functions (OVER).")
-    # Their keys are not in the GROUP BY list the checks below read.
-    if query.find(exp.GroupingSets, exp.Rollup, exp.Cube):
+
+    if query.find(*CURRENT_TIME_FUNCTIONS):
         raise GuardrailError(
-            "Use a plain GROUP BY, without GROUPING SETS, ROLLUP or CUBE."
-        )
-    # FROM payments AS p(amount_usd) would rename payment_id to amount_usd.
-    if any(alias.args.get("columns") for alias in query.find_all(exp.TableAlias)):
-        raise GuardrailError("Don't rename columns in a table alias.")
-    if query.find(exp.Anonymous):
-        raise GuardrailError(
-            "Use only standard SQL functions: aggregates, date and math functions."
-        )
-    for function in query.find_all(exp.AggFunc):
-        if not isinstance(function, ALLOWED_AGGREGATES):
-            raise GuardrailError(
-                "Use only the aggregates COUNT, SUM, AVG, MIN and MAX."
-            )
-    # Each word of each string: Postgres also reads 'yesterday 00:00'.
-    words = set()
-    for literal in query.find_all(exp.Literal):
-        if literal.is_string:
-            words |= set(re.findall(r"[a-z]+", literal.this.lower()))
-    if query.find(*CURRENT_TIME_FUNCTIONS) or words & CURRENT_TIME_WORDS:
-        raise GuardrailError(
-            "Don't use CURRENT_DATE, NOW() or 'today': use the analysis date "
-            "given with the question."
+            "Don't use CURRENT_DATE or NOW(): use the analysis date given with "
+            "the question."
         )
 
+    ctes = {cte.alias.lower(): cte.this for cte in query.find_all(exp.CTE)}
+    allowed = table_names | set(ctes)
     for table in query.find_all(exp.Table):
-        name = table_name(table)
-        if name not in table_names:
-            raise GuardrailError(
-                f"Only the table {min(table_names, key=len)} may be queried, "
-                f"not {name}."
-            )
-
-    keys = query.args["group"].expressions if query.args.get("group") else []
-    for position, projection in enumerate(query.expressions, start=1):
-        if has_own_aggregate(projection, query) or is_group_key(
-            projection, position, keys
-        ):
+        # A function in FROM, such as generate_series, has no table name.
+        if not table.name:
             continue
-        raise GuardrailError(
-            "Only aggregates may be returned: every selected column must be an "
-            "aggregate (COUNT, SUM, AVG, MIN, MAX) or a GROUP BY key."
-        )
-
-    for star in query.find_all(exp.Star):
-        if not star.find_ancestor(exp.Count):
-            raise GuardrailError("Don't select *: name the columns to aggregate.")
-    # A table's name or alias used as a column is the whole row (``p::text``),
-    # IDs and all. Checked first, so a select alias can't hide it.
-    row_names = set()
-    for table in query.find_all(exp.Table, exp.Subquery):
-        row_names |= {table.name.lower(), table.alias.lower()} - {""}
-    known = columns | {alias.alias.lower() for alias in query.find_all(exp.Alias)}
-    for column in query.find_all(exp.Column):
-        if column.name.lower() in row_names:
+        name = table_name(table)
+        if name not in allowed:
             raise GuardrailError(
-                f"{column.name} is a table, not a column: name the columns to "
-                "aggregate."
-            )
-        if column.name.lower() not in known:
-            raise GuardrailError(
-                f"Unknown column {column.name}: use only the columns of the "
-                f"table {min(table_names, key=len)}."
-            )
-    for column in query.find_all(exp.Column):
-        if column.name.lower() in id_columns and not column.find_ancestor(exp.Count):
-            raise GuardrailError(
-                f"The ID column {column.name} may only be counted, for example "
-                f"COUNT(DISTINCT {column.name})."
+                f"Only the tables {', '.join(sorted(table_names))} may be "
+                f"queried, not {name}."
             )
 
-    # Every SELECT, subqueries included: an inner one could pass exact times up.
-    for select in query.find_all(exp.Select):
-        group = select.args.get("group")
-        for part in select.expressions + (group.expressions if group else []):
-            for column in part.find_all(exp.Column):
-                if column.name.lower() in time_columns and not is_coarse_time(column):
-                    raise GuardrailError(
-                        f"Use {column.name} by day or coarser: DATE_TRUNC('day', "
-                        f"{column.name}), {column.name}::date, EXTRACT(MONTH FROM "
-                        f"{column.name}), MIN or MAX. Filter on it in WHERE as needed."
-                    )
+    # The rest is about what the query returns: the outer SELECT. Either it
+    # aggregates, and then every column is an aggregate or a GROUP BY key, or
+    # it reads only WITH parts or subqueries that aggregate.
+    keys = group_keys(query)
+    check_columns = aggregates_itself(query) or not reads_only_aggregates(
+        query, ctes
+    )
+    for position, projection in enumerate(query.expressions, start=1):
+        for star in projection.find_all(exp.Star):
+            if not star.find_ancestor(exp.Count):
+                raise GuardrailError("Don't select *: name the columns to aggregate.")
+        if (
+            check_columns
+            and not has_aggregate(projection)
+            and not is_group_key(projection, position, keys)
+        ):
+            raise GuardrailError(
+                "Only aggregates may be returned: every selected column must be "
+                "an aggregate or a GROUP BY key, or come from a WITH part or "
+                "subquery that aggregates."
+            )
+        for column in projection.find_all(exp.Column):
+            if column.name.lower() in id_columns and not column.find_ancestor(
+                exp.Count
+            ):
+                raise GuardrailError(
+                    f"The ID column {column.name} may only be counted in the "
+                    f"output, for example COUNT(DISTINCT {column.name})."
+                )
+
+    for key in keys:
+        for grouped in grouped_expressions(key, query):
+            while isinstance(grouped, exp.Paren):
+                grouped = grouped.this
+            if isinstance(grouped, exp.Column) and grouped.name.lower() in time_columns:
+                raise GuardrailError(
+                    f"Don't group by the raw timestamp {grouped.name}: group by "
+                    f"DATE_TRUNC('day', {grouped.name}), {grouped.name}::date or "
+                    "the like, and repeat that expression in GROUP BY."
+                )
