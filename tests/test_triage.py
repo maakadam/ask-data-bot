@@ -20,10 +20,12 @@ from ask_data_bot.triage.router import (
     REASON_SEVERAL_TABLES,
     RouterReply,
     build_prompt,
+    check_metric,
     check_route,
     load_prompt,
     make_router,
 )
+from ask_data_bot.verified.metrics import METRICS
 from tests.test_graph import CHANNEL, fake_engine, make_event
 
 TABLES = [
@@ -68,6 +70,7 @@ def reply(
     reason="",
     rewritten_question="Total revenue in August 2026.",
     missing=(),
+    metric="",
 ):
     """Return a made-up LLM reply; the route follows the tables if not given."""
     if route is None:
@@ -75,6 +78,7 @@ def reply(
     return {
         "missing": list(missing),
         "tables": list(tables),
+        "metric": metric,
         "assumptions": list(assumptions),
         "route": route,
         "reason": reason,
@@ -232,10 +236,32 @@ def test_prompt_has_the_missing_split_example():
     assert "- missing:" in contract
 
 
+def test_prompt_lists_every_verified_metric_with_its_table():
+    metrics = build_prompt(TABLES).split("<metrics>")[1].split("</metrics>")[0]
+    for metric_id, metric in METRICS.items():
+        assert f"- {metric_id} ({metric['table']}): " in metrics
+
+
+def test_prompt_has_the_verified_examples_and_the_near_miss():
+    examples = build_prompt(TABLES).split("# Examples")[1].split("# Output")[0]
+    assert "metric: revenue_last_month\nroute: verified" in examples
+    assert "metric: total_users\nroute: verified" in examples
+    near_miss = examples.split("by payment method last month?")[1].split("Question:")[0]
+    assert "route: exploratory" in near_miss
+    assert "metric:" not in near_miss
+
+
+def test_metric_ids_in_the_examples_are_in_the_list():
+    prompt = load_prompt("system.md")
+    examples = prompt.split("# Examples")[1].split("# Output")[0]
+    used = set(re.findall(r"metric: (\w+)", examples))
+    assert used and used <= set(METRICS)
+
+
 def test_prompt_files_have_only_their_placeholders():
     # str.format would fail on any other brace in the files.
     load_prompt("system.md").format(
-        analysis_date="", last_month="", tables="", notes=""
+        analysis_date="", last_month="", tables="", metrics="", notes=""
     )
     load_prompt("request.md").format(question="")
 
@@ -375,12 +401,101 @@ def test_refusal_with_an_unknown_name_is_still_a_refusal():
     assert result == ("refuse", [], "no weather.")
 
 
-def test_llm_route_outside_the_two_fails():
+def test_llm_route_outside_the_three_fails():
     with pytest.raises(ValueError):
-        RouterReply(**reply(tables=["public.payments"], route="verified"))
+        RouterReply(**reply(tables=["public.payments"], route="maybe"))
+
+
+# The verified route, in code
+
+
+def metric_of(**kwargs):
+    """Run check_route, then check_metric, on a made-up reply."""
+    llm_reply = RouterReply(**reply(**kwargs))
+    route, tables, _ = check_route(llm_reply, KNOWN)
+    assert route == "exploratory"
+    return check_metric(llm_reply, tables)
+
+
+@pytest.mark.parametrize("metric_id", sorted(METRICS))
+def test_verified_with_a_listed_metric_on_its_table_passes(metric_id):
+    table = METRICS[metric_id]["table"]
+    assert metric_of(tables=[table], route="verified", metric=metric_id) == metric_id
+
+
+def test_verified_metric_id_is_stripped():
+    result = metric_of(
+        tables=["public.users"], route="verified", metric=" total_users "
+    )
+    assert result == "total_users"
+
+
+@pytest.mark.parametrize(
+    "tables, metric",
+    [
+        (["public.payments"], "total_users"),
+        (["public.users"], "revenue_last_month"),
+        (["public.payments"], "revenue_by_method"),
+        (["public.payments"], ""),
+        (["public.payments"], "Revenue_Last_Month"),
+    ],
+)
+def test_verified_that_fails_the_check_goes_exploratory(tables, metric):
+    assert metric_of(tables=tables, route="verified", metric=metric) == ""
+
+
+def test_a_metric_with_an_exploratory_route_is_ignored():
+    result = metric_of(
+        tables=["public.payments"], route="exploratory", metric="total_revenue"
+    )
+    assert result == ""
+
+
+def test_verified_with_two_tables_is_refused_for_now():
+    # The temporary rule comes first, as for any answer.
+    result = check(
+        tables=["public.payments", "public.users"],
+        route="verified",
+        metric="total_revenue",
+    )
+    assert result == ("refuse", [], REASON_SEVERAL_TABLES)
+
+
+def test_verified_with_a_missing_part_is_refused():
+    result = check(
+        tables=["public.payments"],
+        route="verified",
+        metric="revenue_last_month",
+        missing=["region"],
+        reason="no region on payments.",
+    )
+    assert result == ("refuse", [], "no region on payments.")
 
 
 # The Router
+
+
+def test_verified_hands_on_the_metric():
+    llm = FakeLLM(
+        reply(["public.payments"], route="verified", metric="revenue_last_month")
+    )
+    decision = make_router(llm, TABLES)("How much revenue did we make last month?")
+    assert decision == {
+        "route": "verified",
+        "tables": ["public.payments"],
+        "rewritten_question": "Total revenue in August 2026.",
+        "assumptions": [],
+        "reason": "",
+        "metric": "revenue_last_month",
+    }
+
+
+def test_failed_verified_hands_on_an_exploratory_answer():
+    llm = FakeLLM(reply(["public.payments"], route="verified", metric="total_users"))
+    decision = make_router(llm, TABLES)("How much revenue did we make last month?")
+    assert decision["route"] == "exploratory"
+    assert decision["metric"] == ""
+    assert decision["tables"] == ["public.payments"]
 
 
 def test_answer_hands_on_the_rewrite_tables_and_assumptions():
@@ -392,6 +507,7 @@ def test_answer_hands_on_the_rewrite_tables_and_assumptions():
         "rewritten_question": "Total revenue in August 2026.",
         "assumptions": ["Revenue means payments."],
         "reason": "",
+        "metric": "",
     }
     assert llm.schema is RouterReply
 
@@ -417,6 +533,7 @@ def test_refusal_hands_on_only_the_reason():
         "rewritten_question": "",
         "assumptions": [],
         "reason": "We have no marketing channel data.",
+        "metric": "",
     }
 
 
@@ -438,6 +555,7 @@ def test_answer_with_a_missing_part_hands_on_only_the_reason():
         "rewritten_question": "",
         "assumptions": [],
         "reason": "we don't record marketing channels.",
+        "metric": "",
     }
 
 

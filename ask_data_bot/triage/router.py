@@ -1,8 +1,9 @@
 """The Router: Triage's one LLM call, and the code that checks it.
 
-The LLM matches the question to the tables in the knowledge index, recommends
-a route (``exploratory`` or ``refuse``, with a short reason for a refusal) and
-rewrites the question precisely. Plain code then checks the recommendation
+The LLM matches the question to the tables in the knowledge index, says which
+verified metric it asks for (if any), recommends a route (``exploratory``,
+``verified`` or ``refuse``, with a short reason for a refusal) and rewrites the
+question precisely. Plain code then checks the recommendation
 against the brakes in docs/MVP.md (Triage); where they disagree, the safer
 side wins. The prompts are Markdown files in ``prompts/``. The LLM comes in as
 a parameter, so tests pass a fake and stay offline.
@@ -21,6 +22,7 @@ from ask_data_bot.triage.index import (
     describe_tables,
     load_index,
 )
+from ask_data_bot.verified.metrics import METRICS
 
 PROMPTS_DIR = Path(__file__).parent / "prompts"
 
@@ -45,19 +47,25 @@ class RouterReply(BaseModel):
     tables: list[str] = Field(
         description="The tables the question needs, or an empty list."
     )
+    # Plain text, not a list of the IDs: check_metric() catches a wrong one.
+    metric: str = Field(
+        description="For verified: the ID of the verified metric the question "
+        "asks for. Empty otherwise."
+    )
     assumptions: list[str] = Field(
         description="How words with more than one meaning were read, never "
         "dates or periods."
     )
-    route: Literal["exploratory", "refuse"] = Field(
-        description="exploratory if the tables hold the data, else refuse."
+    route: Literal["exploratory", "verified", "refuse"] = Field(
+        description="verified if the question asks for exactly one verified "
+        "metric, exploratory if the tables hold the data, else refuse."
     )
     reason: str = Field(
         description="For refuse: one short sentence on why. Empty otherwise."
     )
     rewritten_question: str = Field(
-        description="For exploratory: the question restated precisely. Empty "
-        "for refuse."
+        description="For exploratory and verified: the question restated "
+        "precisely. Empty for refuse."
     )
 
 
@@ -77,8 +85,22 @@ def load_prompt(name: str) -> str:
     return (PROMPTS_DIR / name).read_text(encoding="utf-8")
 
 
+def describe_metrics() -> str:
+    """List the verified metrics for the prompt: one line per metric.
+
+    Returns
+    -------
+    str
+        ``- ID (table): what it is`` for each metric.
+    """
+    return "\n".join(
+        f"- {metric_id} ({metric['table']}): {metric['description']}"
+        for metric_id, metric in METRICS.items()
+    )
+
+
 def build_prompt(tables: list[dict]) -> str:
-    """Fill the system prompt with the analysis date and the index's tables.
+    """Fill the system prompt with the analysis date, the tables and metrics.
 
     Parameters
     ----------
@@ -95,6 +117,7 @@ def build_prompt(tables: list[dict]) -> str:
         analysis_date=ANALYSIS_DATE.isoformat(),
         last_month=last_complete_month(),
         tables=describe_tables(tables),
+        metrics=describe_metrics(),
         notes=notes,
     )
 
@@ -112,9 +135,10 @@ def check_route(reply: RouterReply, known: set[str]) -> tuple[str, list[str], st
     Returns
     -------
     tuple of (str, list of str, str)
-        The route (``"exploratory"`` or ``"refuse"``), the tables (empty for
-        a refusal) and the refusal reason (empty for an answer, and may be
-        empty for a refusal).
+        The route (``"exploratory"`` for any answer, a verified one included,
+        or ``"refuse"``), the tables (empty for a refusal) and the refusal
+        reason (empty for an answer, and may be empty for a refusal).
+        ``check_metric`` then decides whether an answer is verified.
 
     Raises
     ------
@@ -143,6 +167,32 @@ def check_route(reply: RouterReply, known: set[str]) -> tuple[str, list[str], st
     if tables[0] not in V1_VIEWS:
         return "refuse", [], REASON_NOT_LOADED
     return "exploratory", tables, ""
+
+
+def check_metric(reply: RouterReply, tables: list[str]) -> str:
+    """Check a verified route: the metric must be in the list, on its table.
+
+    Called only for an answer that passed ``check_route``. Anything else goes
+    to the exploratory lane, the safer side (docs/MVP.md, Triage).
+
+    Parameters
+    ----------
+    reply : RouterReply
+        The LLM's reply.
+    tables : list of str
+        The tables ``check_route`` passed.
+
+    Returns
+    -------
+    str
+        The metric ID, or ``""`` for the exploratory lane.
+    """
+    if reply.route != "verified":
+        return ""
+    metric_id = reply.metric.strip()
+    if metric_id not in METRICS or tables != [METRICS[metric_id]["table"]]:
+        return ""
+    return metric_id
 
 
 def make_router(llm, tables: list[dict] | None = None):
@@ -183,7 +233,11 @@ def make_router(llm, tables: list[dict] | None = None):
                 "rewritten_question": "",
                 "assumptions": [],
                 "reason": reason,
+                "metric": "",
             }
+        metric = check_metric(reply, checked_tables)
+        if metric:
+            route = "verified"
         # Without a rewrite the Engine gets the user's own words.
         rewritten = reply.rewritten_question.strip() or question
         return {
@@ -192,6 +246,7 @@ def make_router(llm, tables: list[dict] | None = None):
             "rewritten_question": rewritten,
             "assumptions": list(reply.assumptions),
             "reason": "",
+            "metric": metric,
         }
 
     return triage

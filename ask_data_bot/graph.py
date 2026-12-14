@@ -25,10 +25,11 @@ from ask_data_bot.output.formatter import (
 class TriageDecision(TypedDict):
     """What Triage hands on about a question (docs/MVP.md, Triage).
 
-    ``route`` is ``"exploratory"`` or ``"refuse"``. ``tables`` are the checked
-    table names, empty for a refusal. ``rewritten_question`` is the question
-    restated for the Engine, empty for a refusal. ``reason`` is why it was
-    refused, and may be empty.
+    ``route`` is ``"exploratory"``, ``"verified"`` or ``"refuse"``. ``tables``
+    are the checked table names, empty for a refusal. ``rewritten_question``
+    is the question restated (given to the Engine, only shown for verified),
+    empty for a refusal. ``reason`` is why it was refused, and may be empty.
+    ``metric`` is the checked metric ID for verified, empty otherwise.
     """
 
     route: str
@@ -36,6 +37,7 @@ class TriageDecision(TypedDict):
     rewritten_question: str
     assumptions: list[str]
     reason: str
+    metric: str
 
 
 class EngineResult(TypedDict):
