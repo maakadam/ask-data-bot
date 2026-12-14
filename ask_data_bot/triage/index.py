@@ -47,8 +47,9 @@ def one_line(text: str) -> str:
 def describe_tables(tables: list[dict]) -> str:
     """List every table for the Router prompt, with its measures and columns.
 
-    Each table gets one line, a line with its measure names, then one indented
-    line per column, so the LLM can see what data the table holds.
+    Each table gets one line, then one indented line per measure (with its
+    definition, the Engine's own) and per column, so the LLM can see what data
+    the table holds.
 
     Parameters
     ----------
@@ -59,14 +60,15 @@ def describe_tables(tables: list[dict]) -> str:
     -------
     str
         Lines of the form ``- schema.table: summary``, each table followed by
-        ``  Measures: name, name`` and lines of the form
-        ``  - column: description``.
+        ``  Measures:``, lines of the form ``  - measure: definition``,
+        ``  Columns:`` and lines of the form ``  - column: description``.
     """
     lines = []
     for table in tables:
         lines.append(f"- {table['table']}: {one_line(table['summary'])}")
-        names = ", ".join(measure["name"] for measure in table["measures"])
-        lines.append(f"  Measures: {names}")
+        lines.append("  Measures:")
+        for measure in table["measures"]:
+            lines.append(f"  - {measure['name']}: {one_line(measure['definition'])}")
         lines.append("  Columns:")
         for column in table["columns"]:
             lines.append(f"  - {column['name']}: {one_line(column['description'])}")

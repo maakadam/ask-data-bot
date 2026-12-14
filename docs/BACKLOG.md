@@ -48,7 +48,7 @@ Its number isn't reused.
     `public.subscriptions` and `public.trials`.
   - The Engine and Triage take the tables from one file per table in `knowledge/tables/`
     (summary, measures, columns and the PandasAI schema), not `V1_VIEWS` or `index.yaml`;
-    Triage sees the measure names. The temporary rule for unloaded tables is gone.
+    Triage sees the measures and their definitions. The temporary rule for unloaded tables is gone.
   - The Router prompt asks for the fewest tables that hold the question.
   - Offline tests: every v1 table loads, every table file has the keys both sides read, and
     no marts or ml table reaches Triage or the Engine.

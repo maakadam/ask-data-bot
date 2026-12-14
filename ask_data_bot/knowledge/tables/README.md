@@ -10,12 +10,12 @@ with our own keys, which PandasAI ignores:
 
 - `table`: the full name, for example `public.payments`. Triage names it.
 - `summary`: what the table is for. Triage matches questions on it.
-- `measures`: a `name` and a `definition` each. Triage sees the names; the
-  Engine gets the definitions.
+- `measures`: a `name` and a `definition` each. Triage and the Engine both
+  see them.
 - `rules`: the query rules and notes for the Engine, as text.
 - `role: id` on a column: an ID, which a query may only count.
 
-Triage shows each table's `table`, `summary`, measure names and columns. The
+Triage shows each table's `table`, `summary`, measures and columns. The
 Engine builds the description PandasAI shows its LLM from `description`, a
 Measures section and `rules` (`build_description` in
 `ask_data_bot/engine/semantic_layer.py`).

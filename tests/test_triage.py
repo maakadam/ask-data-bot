@@ -162,7 +162,8 @@ def test_describe_tables_lists_the_measures_then_the_columns():
     text = describe_tables([TABLES[2]])
     assert text == (
         "- public.sessions: Active users.\n"
-        "  Measures: active_users\n"
+        "  Measures:\n"
+        "  - active_users: COUNT(*).\n"
         "  Columns:\n"
         "  - user_id: A column."
     )
@@ -203,19 +204,21 @@ def test_prompt_lists_every_v1_table_in_one_list():
 def test_prompt_has_the_measures_and_columns_of_every_table():
     # Item 11: the LLM sees each table's columns, so it can see that no table
     # has, say, a marketing-channel column. Item 16: it sees the measures from
-    # the same file as the Engine, so "active users" matches active_users.
+    # the same file as the Engine, with their definitions, so "active users"
+    # matches active_users (names alone didn't: the hand check of item 16).
     tables = build_prompt(load_tables()).split("<tables>")[1].split("</tables>")[0]
     for table in load_tables():
         section = tables.split(f"- {table['table']}:")[1].split("\n- public.")[0]
-        names = [measure["name"] for measure in table["measures"]]
-        assert f"  Measures: {', '.join(names)}\n" in section
+        measures = section.split("  Measures:\n")[1].split("  Columns:\n")[0]
+        for measure in table["measures"]:
+            definition = " ".join(measure["definition"].split())
+            assert f"  - {measure['name']}: {definition}\n" in measures
         for column in table["columns"]:
             description = " ".join(column["description"].split())
             assert f"  - {column['name']}: {description}" in section
-    sessions = tables.split("- public.sessions:")[1]
-    assert "  Measures: sessions, active_users, session_minutes" in sessions
-    # The definitions are for the Engine: Triage sees only the names.
-    assert "COUNT(DISTINCT user_id)" not in tables
+    sessions = tables.split("- public.sessions:")[1].split("\n- public.")[0]
+    assert "  - active_users: COUNT(DISTINCT user_id) of the sessions" in sessions
+    assert "monthly active users" in sessions
     prompt = build_prompt(TABLES)
     assert "Match by the table descriptions, measures and columns" in prompt
     assert "Each table lists its measures and its columns." in prompt
