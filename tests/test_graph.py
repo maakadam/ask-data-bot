@@ -153,18 +153,18 @@ def test_triage_log_has_the_llm_tables_only_for_a_refusal(caplog):
     def triage(question):
         if "revenue" in question:
             return {**fake_triage(question), "llm_tables": ["public.payments"]}
-        return {**refusal(), "llm_tables": ["public.trials", "ml.trial_snapshot"]}
+        return {**refusal(), "llm_tables": ["public.trials", "public.users"]}
 
     graph = make_graph(triage, fake_engine, fake_metrics, {CHANNEL})
     with caplog.at_level(logging.INFO, logger="ask_data_bot"):
-        answer(graph, make_event(f"<@{BOT}> trial conversion by device?"))
+        answer(graph, make_event(f"<@{BOT}> trial conversion by country?"))
         answer(graph, make_event(f"<@{BOT}> how much revenue last month?"))
         # The graph's own fake gives no llm_tables at all.
         answer(build(), make_event(f"<@{BOT}> what's the weather?"))
     lines = [r.getMessage() for r in caplog.records if "step=triage" in r.getMessage()]
     assert lines[0].endswith(
         "decision=refuse tables=- metric=- "
-        "llm_tables=public.trials,ml.trial_snapshot"
+        "llm_tables=public.trials,public.users"
     )
     assert "decision=exploratory" in lines[1]
     assert "llm_tables" not in lines[1]

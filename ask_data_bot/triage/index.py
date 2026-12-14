@@ -1,7 +1,8 @@
 """The knowledge index: the short list of data we have, read by the Router.
 
 The index is copied from ai-analyst-start (see ``knowledge/beam/README.md``).
-The Engine loads every table in it, each with a schema file of its own.
+The Engine loads its v1 tables (``load_index``), each with a schema file of
+its own.
 """
 
 from pathlib import Path
@@ -15,13 +16,18 @@ INDEX_PATH = Path(__file__).parent.parent / "knowledge" / "beam" / "index.yaml"
 # imports this module and PandasAI.
 SCHEMA_DIR = Path(__file__).parent.parent / "engine" / "schemas"
 
+# v1 answers only from the base tables in this schema (docs/MVP.md). The
+# index also lists marts and ml tables; they are left out here, so the copied
+# index stays unedited.
+V1_SCHEMA = "public"
+
 # Matching notes the copied index can't carry, one line per known trap found in
 # testing. Empty for now: the churn note went with item 10 (docs/MVP.md, Triage).
 V1_NOTES: tuple[str, ...] = ()
 
 
 def load_index(path: Path = INDEX_PATH) -> list[dict]:
-    """Read the tables from the knowledge index.
+    """Read the v1 tables from the knowledge index: those in ``V1_SCHEMA``.
 
     Parameters
     ----------
@@ -34,7 +40,8 @@ def load_index(path: Path = INDEX_PATH) -> list[dict]:
         One dict per table, each with at least ``table`` and ``description``.
     """
     with open(path, encoding="utf-8") as file:
-        return yaml.safe_load(file)["tables"]
+        tables = yaml.safe_load(file)["tables"]
+    return [t for t in tables if t["table"].split(".")[0] == V1_SCHEMA]
 
 
 def load_columns(view: str, schema_dir: Path = SCHEMA_DIR) -> list[tuple[str, str]]:

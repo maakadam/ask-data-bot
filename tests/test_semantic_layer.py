@@ -12,7 +12,6 @@ from ask_data_bot.config import ANALYSIS_DATE
 from ask_data_bot.engine.guardrails import GuardrailError, check_sql
 from ask_data_bot.engine.semantic_layer import load_datasets
 from ask_data_bot.triage.index import load_index
-from ask_data_bot.triage.router import LATEST_VIEWS
 
 PAYMENTS = {"payments", "public.payments"}
 
@@ -26,12 +25,18 @@ FAKE_CONNECTION = {
 }
 
 
-def test_load_datasets_builds_one_dataset_per_index_table():
-    # Item 16: every index table loads, the excluded one never.
+def test_load_datasets_builds_one_dataset_per_v1_table():
+    # Item 16: the five public base tables load; marts and ml tables never.
     datasets = load_datasets(FAKE_CONNECTION)
 
     assert set(datasets) == {table["table"] for table in load_index()}
-    assert len(datasets) == 8
+    assert set(datasets) == {
+        "public.payments",
+        "public.users",
+        "public.sessions",
+        "public.subscriptions",
+        "public.trials",
+    }
     payments = datasets["public.payments"]
     assert payments["table_names"] == PAYMENTS
     assert payments["id_columns"] == {"payment_id", "subscription_id"}
@@ -88,35 +93,13 @@ def test_prompt_sample_has_column_names_and_no_rows():
         assert list(sample.columns) == [column.name for column in df.schema.columns]
 
 
-def test_snapshots_read_their_latest_views():
-    datasets = load_datasets(FAKE_CONNECTION)
-    for view in ("ml.churn_snapshot", "ml.trial_snapshot"):
-        dataset = datasets[view]
-        latest = view.split(".")[1] + "_latest"
-        # Bare name: the search_path set in main.py finds it in ml.
-        assert dataset["df"].schema.source.table == latest
-        # Not the base table, which keeps every snapshot (review finding).
-        assert dataset["table_names"] == {latest, f"ml.{latest}"}
-
-
-def test_every_schema_names_its_ids_and_sets_no_schema_in_the_source():
+def test_every_schema_names_its_ids_and_reads_its_own_table():
     for view, dataset in load_datasets(FAKE_CONNECTION).items():
         schema = dataset["df"].schema
-        assert "." not in schema.source.table, view
-        # Every table but the daily marts table has user or event IDs.
-        if view != "marts.user_activity_metrics":
-            assert dataset["id_columns"], view
-
-
-def test_latest_views_match_the_triage_map():
-    # Triage maps a _latest name to its index table; the Engine reads that
-    # table through the view in its schema file. Both must name the same views.
-    from_files = {
-        f"{view.split('.')[0]}.{dataset['df'].schema.source.table}": view
-        for view, dataset in load_datasets(FAKE_CONNECTION).items()
-        if dataset["df"].schema.source.table != view.split(".")[1]
-    }
-    assert from_files == LATEST_VIEWS
+        # Bare name, the index table's own: the role's search_path is public.
+        assert schema.source.table == view.split(".")[1], view
+        assert dataset["table_names"] == {schema.name, view}, view
+        assert dataset["id_columns"], view
 
 
 def test_dates_in_the_schema_rules_are_the_analysis_date():
@@ -133,23 +116,13 @@ def test_dates_in_the_schema_rules_are_the_analysis_date():
     assert found, "no date literal found: the test would check nothing"
 
 
-def test_snapshot_base_table_is_blocked():
-    dataset = load_datasets(FAKE_CONNECTION)["ml.churn_snapshot"]
+def test_a_table_outside_v1_is_blocked():
+    # A marts or ml table isn't loaded, so a query on it fails the guardrail.
+    dataset = load_datasets(FAKE_CONNECTION)["public.trials"]
     with pytest.raises(GuardrailError):
         check_sql(
-            "SELECT plan, AVG(churned_within_90d) FROM ml.churn_snapshot GROUP BY plan",
-            dataset["table_names"],
-            dataset["id_columns"],
-            dataset["time_columns"],
-        )
-
-
-def test_latest_names_pass_the_guardrail():
-    datasets = load_datasets(FAKE_CONNECTION)
-    dataset = datasets["ml.trial_snapshot"]
-    for name in ("trial_snapshot_latest", "ml.trial_snapshot_latest"):
-        check_sql(
-            f"SELECT device_type, AVG(converted) FROM {name} GROUP BY device_type",
+            "SELECT device_type, AVG(converted) FROM ml.trial_snapshot_latest "
+            "GROUP BY device_type",
             dataset["table_names"],
             dataset["id_columns"],
             dataset["time_columns"],

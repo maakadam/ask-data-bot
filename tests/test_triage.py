@@ -16,7 +16,6 @@ from ask_data_bot.triage.index import (
     load_index,
 )
 from ask_data_bot.triage.router import (
-    LATEST_VIEWS,
     REASON_SEVERAL_TABLES,
     RouterReply,
     build_prompt,
@@ -96,9 +95,14 @@ def check(**kwargs):
 
 def test_index_has_the_eight_tables_and_not_the_excluded_one():
     names = {table["table"] for table in load_index()}
-    assert len(names) == 8
-    assert {"public.payments", "public.sessions", "ml.trial_snapshot"} <= names
-    assert "marts.user_revenue_summary" not in names
+    # Item 16: only the public base tables are v1.
+    assert names == {
+        "public.payments",
+        "public.users",
+        "public.sessions",
+        "public.subscriptions",
+        "public.trials",
+    }
 
 
 def test_describe_tables_lists_every_table():
@@ -156,15 +160,13 @@ def test_prompt_lists_every_index_table_in_one_list():
         "public.sessions",
         "public.trials",
         "public.subscriptions",
-        "ml.churn_snapshot",
-        "ml.trial_snapshot",
-        "marts.user_activity_metrics",
     ):
         assert f"- {table}:" in tables
     # No split into "in the bot" and "not yet": the LLM only matches.
     assert "not in the bot yet" not in prompt.lower()
-    # The excluded table is never offered.
-    assert "marts.user_revenue_summary" not in prompt
+    # No marts or ml table is offered, the excluded one included.
+    assert "marts." not in prompt
+    assert "ml." not in prompt
 
 
 def test_prompt_has_the_columns_of_every_table():
@@ -386,18 +388,9 @@ def test_any_index_table_is_answered():
     )
 
 
-@pytest.mark.parametrize("view, table", sorted(LATEST_VIEWS.items()))
-def test_latest_view_counts_as_its_table(view, table):
-    known = {table["table"] for table in load_index()}
-    result = check_route(RouterReply(**reply(tables=[view])), known)
-    assert result == ("exploratory", [table], "")
-
-
-def test_latest_view_and_its_table_are_one_table():
-    known = {"ml.trial_snapshot"}
-    names = ["ml.trial_snapshot_latest", "ml.trial_snapshot"]
-    result = check_route(RouterReply(**reply(tables=names)), known)
-    assert result == ("exploratory", ["ml.trial_snapshot"], "")
+def test_repeated_table_counts_once():
+    names = ["public.trials", "public.trials"]
+    assert check(tables=names) == ("exploratory", ["public.trials"], "")
 
 
 @pytest.mark.parametrize(
@@ -420,7 +413,10 @@ def test_temporary_reason_names_no_table():
     [
         (["payments"], "exploratory"),
         (["marts.user_revenue_summary"], "exploratory"),
-        (["ml.user_snapshot_latest"], "exploratory"),
+        # Index tables outside v1, and a view the index names (item 16).
+        (["marts.user_activity_metrics"], "exploratory"),
+        (["ml.trial_snapshot"], "exploratory"),
+        (["ml.trial_snapshot_latest"], "exploratory"),
         (["public.payments", "x"], "exploratory"),
     ],
 )
@@ -610,10 +606,10 @@ def test_answer_with_a_missing_part_hands_on_only_the_reason():
 
 def test_code_refusal_hands_on_the_llm_tables_as_given():
     # Item 16 hand check: a refusal in code must be explainable from the log,
-    # so the names the LLM gave go on, a _latest view unchanged.
-    names = ["public.trials", "ml.trial_snapshot_latest"]
+    # so the names the LLM gave go on.
+    names = ["public.trials", "public.users"]
     llm = FakeLLM(reply(names))
-    decision = make_router(llm, load_index())("Trial conversion by device?")
+    decision = make_router(llm, load_index())("Trial conversion by country?")
     assert decision["route"] == "refuse"
     assert decision["tables"] == []
     assert decision["reason"] == REASON_SEVERAL_TABLES
@@ -642,12 +638,12 @@ def test_flow_answer_with_the_router():
 
 
 def test_flow_answers_a_table_that_was_refused_before_item_16():
-    llm = FakeLLM(reply(["ml.trial_snapshot_latest"]))
+    llm = FakeLLM(reply(["public.trials"]))
     router = make_router(llm, load_index())
     graph = make_graph(router, fake_engine, fake_metrics, {CHANNEL})
     text = answer(graph, make_event("<@U000BOT> Conversion by device?"))
     assert text.startswith("🔍")
-    assert "`ml.trial_snapshot`" in text
+    assert "`public.trials`" in text
 
 
 def test_flow_verified_with_the_router():
@@ -676,16 +672,16 @@ def test_flow_refusals_with_the_router():
 
 
 def test_flow_logs_the_llm_tables_of_a_code_refusal(caplog):
-    llm = FakeLLM(reply(["public.trials", "ml.trial_snapshot"]))
+    llm = FakeLLM(reply(["public.trials", "public.users"]))
     graph = make_graph(
         make_router(llm, load_index()), fake_engine, fake_metrics, {CHANNEL}
     )
     with caplog.at_level(logging.INFO, logger="ask_data_bot"):
-        answer(graph, make_event("<@U000BOT> Trial conversion by device?"))
+        answer(graph, make_event("<@U000BOT> Trial conversion by country?"))
     lines = [r.getMessage() for r in caplog.records if "step=triage" in r.getMessage()]
     assert len(lines) == 1
     assert "decision=refuse tables=-" in lines[0]
-    assert "llm_tables=public.trials,ml.trial_snapshot" in lines[0]
+    assert "llm_tables=public.trials,public.users" in lines[0]
 
 
 @pytest.mark.parametrize(
