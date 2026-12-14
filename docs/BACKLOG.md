@@ -33,7 +33,9 @@ Its number isn't reused.
 - **May touch:** `ask_data_bot/engine/` (new schema files, `semantic_layer.py`),
   `ask_data_bot/triage/` (`V1_VIEWS`, the temporary rule for unloaded tables), tests.
   Widened in the build: `main.py`, to set the search_path to `public,marts,ml`, since the
-  read-only role finds only public and PandasAI needs bare table names.
+  read-only role finds only public and PandasAI needs bare table names. And after the
+  failed hand check: `graph.py`, to log the LLM's tables on a refusal (`llm_tables=`), so
+  a refusal in code can be explained from the log.
 - **Out of scope:** joins (item 17), editing `index.yaml` (re-copy only).
 - **Done when:**
   - Hand-written schema files, from the Beam table files, for `public.sessions`,

@@ -66,3 +66,4 @@ One line each: assumptions not covered by the prompt or docs.
 - Item 16: date columns (`marts.user_activity_metrics.date`, `snapshot_date`, `trial_started_at`) are `datetime` in the schema files, since PandasAI 3.0.0 has no date type, so the raw-timestamp rule asks for `date::date` in GROUP BY there too; the Rules in those files say so.
 - Item 16: a `_latest` view name from the LLM is turned into its index table by a fixed map (`LATEST_VIEWS` in `triage/router.py`) of the two views the index names; "Based on:" then shows the index table (`ml.trial_snapshot`), not the view.
 - Item 16: PandasAI's dataset path (a label only) uses hyphens (`beam/user-activity-metrics`), as PandasAI 3.0.0 refuses underscores there; the dataset name, which the queries use, keeps them.
+- Item 16: the triage log line shows the LLM's tables (`llm_tables=`) only for a refusal, as the LLM gave them (a `_latest` view not yet mapped); an answer's `tables=` already shows the checked names.
