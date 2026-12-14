@@ -164,7 +164,8 @@ Not needed for v1, and never holds up acceptance; added only if the user decides
   rewritten question, Triage's assumptions and the analysis date, and returns the lane
   result (🔍).
 - **A table file for every v1 table**, shared with Triage: columns, ID and date columns,
-  measures, rules and joins. Their rules match the guardrail below.
+  measures, the table's own rules and joins. The rules for every table are given once with
+  the question and match the guardrail below. Notes for people aren't sent.
 - **Brakes kept:**
   - The read-only database role.
   - No rows in the LLM prompt (PandasAI's sample of each table stays empty).

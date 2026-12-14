@@ -62,6 +62,9 @@ Found in Acceptance, left for the eval set (user's choice, 2026-12-14):
 - Question 4 got "couldn't answer" once (the Engine gave no answer, `step=engine
   decision=no_answer`) and was answered correctly when asked again. The log doesn't say
   which of the Engine's no-answer cases it was.
+- Idea (user, 2026-12-14): a more technical handoff to the Engine, a second field from Triage
+  naming the measure, columns and filters, next to the readable rewrite ("I read this as").
+  Decide once an eval run shows the Engine misreading a rewrite.
 - Hand checks not run live: revenue by region last month (joins), revenue per day last month
   (shown whole), revenue per day since January 2026 (cut at 100 rows), revenue in 2021 (no
   data), each payment method's share of revenue last month.

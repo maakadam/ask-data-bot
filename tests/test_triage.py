@@ -130,7 +130,11 @@ def test_every_table_file_has_the_keys_triage_and_the_engine_read():
         assert name == path.stem == table["name"] == table["source"]["table"]
         assert table["summary"].strip(), path.name
         assert table["description"].strip(), path.name
-        assert table["rules"].startswith("Rules:"), path.name
+        # Optional: a list of one-line rules for the Engine, and notes for people.
+        for key in ("rules", "notes"):
+            items = table.get(key, [])
+            assert isinstance(items, list), (path.name, key)
+            assert all(isinstance(item, str) and item.strip() for item in items)
         assert table["measures"], path.name
         for measure in table["measures"]:
             assert re.fullmatch(r"[a-z_]+", measure["name"]), measure

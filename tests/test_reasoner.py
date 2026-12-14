@@ -724,3 +724,30 @@ def test_engine_adds_the_connecting_table_and_its_joins():
         "- payments.subscription_id = subscriptions.subscription_id (many to one)",
         "- subscriptions.user_id = users.user_id (one to one)",
     ]
+
+
+def test_engine_question_has_the_general_sql_rules_once():
+    # Said once here, not in every table's description; they match the
+    # guardrail (aggregates, IDs counted, no raw timestamp key, WITH allowed).
+    engine, _, agent = make_fake_engine(NumberResponse(1.0))
+
+    engine(
+        "Revenue by region.",
+        ["public.payments", "public.subscriptions", "public.users"],
+        [],
+    )
+
+    lines = agent.question.splitlines()
+    rules = lines[lines.index("SQL rules:") + 1 : lines.index("SQL rules:") + 6]
+    assert rules == [
+        "- A period includes its start and excludes its end: date >= start AND "
+        "date < end.",
+        "- Count only what happened by the analysis date (payments, signups, "
+        "sessions, starts): date < DATE '2026-09-25'. A later end_date is a "
+        "scheduled end: still active.",
+        "- Return only aggregates, never single rows. IDs only inside COUNT.",
+        "- Never group by a raw timestamp: use DATE_TRUNC('month', date), "
+        "date::date or EXTRACT(YEAR FROM date).",
+        "- WITH and window functions are fine.",
+    ]
+    assert agent.question.count("Return only aggregates") == 1

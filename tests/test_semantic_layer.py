@@ -73,31 +73,44 @@ def test_description_has_every_measure_of_the_table_file():
         assert description.startswith(table["description"].strip() + "\n")
         for measure in table["measures"]:
             definition = " ".join(measure["definition"].split())
-            assert f"\n- {measure['name']} = {definition}\n" in description
-        assert description.endswith(table["rules"])
+            assert f"\n- {measure['name']} = {definition}\n" in description + "\n"
+        # Only the table's own rules; the notes are for people.
+        for rule in table.get("rules", []):
+            assert f"\n- {rule}" in description
+        for note in table.get("notes", []):
+            assert note not in description
 
 
 def test_build_description_puts_measures_between_description_and_rules():
     table = {
         "description": "One row per made-up thing.",
         "measures": [{"name": "things", "definition": "COUNT(thing_id)\n of it."}],
-        "rules": "Rules:\n- Only aggregates.\n",
+        "rules": ["Always filter on made_at."],
+        "notes": ["A made-up note for people."],
     }
     assert build_description(table) == (
         "One row per made-up thing.\n"
         "Measures (use these definitions):\n"
         "- things = COUNT(thing_id) of it.\n"
-        "Rules:\n- Only aggregates.\n"
+        "Rules:\n- Always filter on made_at."
     )
 
 
-def test_schema_rules_match_the_guardrail():
-    # The guardrail allows WITH and window functions, and blocks a GROUP BY on
-    # the raw timestamp, so the prompt names what works instead.
+def test_build_description_without_rules_has_no_rules_heading():
+    table = {
+        "description": "One row per made-up thing.",
+        "measures": [{"name": "things", "definition": "COUNT(thing_id)."}],
+    }
+    assert "Rules:" not in build_description(table)
+
+
+def test_schema_descriptions_leave_the_general_rules_to_the_question():
+    # The rules for every table are said once, with the question
+    # (dated_question), not repeated in each table's description.
     for dataset in load_datasets(FAKE_CONNECTION).values():
         description = dataset["df"].schema.description
+        assert "Return only aggregates" not in description
         assert "no WITH" not in description and "no window" not in description
-        assert "DATE_TRUNC" in description
 
 
 def test_schema_descriptions_have_no_double_quotes():

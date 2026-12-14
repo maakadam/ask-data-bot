@@ -5,6 +5,7 @@ Every query PandasAI writes goes through the Engine guardrails before it runs.
 
 import logging
 import math
+from datetime import timedelta
 
 import pandas as pd
 import pandasai as pai
@@ -191,11 +192,14 @@ def dated_question(
     assumptions: list[str] | None = None,
     joins: list[str] | None = None,
 ) -> str:
-    """Put the analysis date, the joins and Triage's assumptions ahead of the question.
+    """Put the date, SQL rules, joins and assumptions ahead of the question.
 
-    ``joins`` is ``None`` for one table; an empty list means several tables
-    with no join between them.
+    The rules that hold for every table are said here once; each table's
+    description has only its own (``build_description``). ``joins`` is
+    ``None`` for one table; an empty list means several tables with no join
+    between them.
     """
+    day_after = (ANALYSIS_DATE + timedelta(days=1)).isoformat()
     lines = [
         f"The analysis date is {ANALYSIS_DATE.isoformat()}, the last day with "
         "data. Read 'today', 'this month' and 'last month' relative to it, "
@@ -203,6 +207,16 @@ def dated_question(
         f"{last_complete_month()}.",
         # PandasAI 3.0's output_type takes one type only, so it is said here.
         "Answer with a number, a text or a table, never a chart or plot.",
+        "SQL rules:",
+        "- A period includes its start and excludes its end: date >= start AND "
+        "date < end.",
+        "- Count only what happened by the analysis date (payments, signups, "
+        f"sessions, starts): date < DATE '{day_after}'. A later end_date is a "
+        "scheduled end: still active.",
+        "- Return only aggregates, never single rows. IDs only inside COUNT.",
+        "- Never group by a raw timestamp: use DATE_TRUNC('month', date), "
+        "date::date or EXTRACT(YEAR FROM date).",
+        "- WITH and window functions are fine.",
     ]
     if joins:
         lines.append("Join the tables only on these keys:")
