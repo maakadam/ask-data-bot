@@ -1,4 +1,4 @@
-"""Smoke test of the whole flow: a fake Slack event, fake Triage and Engine.
+"""Smoke test of the whole flow: a fake Slack event, fake Triage and lanes.
 
 Offline: no Slack, LLM or database calls. All IDs and numbers are made up.
 """
@@ -36,6 +36,7 @@ def refusal(reason=""):
         "rewritten_question": "",
         "assumptions": [],
         "reason": reason,
+        "metric": "",
     }
 
 
@@ -48,6 +49,16 @@ def fake_triage(question):
             "rewritten_question": "Total revenue in August 2026.",
             "assumptions": ["Revenue means payments, before refunds."],
             "reason": "",
+            "metric": "",
+        }
+    if "users" in question:
+        return {
+            "route": "verified",
+            "tables": ["public.users"],
+            "rewritten_question": "Number of user accounts, all time.",
+            "assumptions": [],
+            "reason": "",
+            "metric": "total_users",
         }
     if "channel" in question:
         return refusal("there is no marketing channel data, only signup region.")
@@ -71,21 +82,35 @@ def failing_engine(question, tables, assumptions):
     raise RuntimeError("engine failed")
 
 
-def build(engine_fn=fake_engine):
+def fake_metrics(metric_id):
+    """Return a made-up stored metric, as a one-cell table."""
+    return {
+        "ok": True,
+        "label": "✅",
+        "result": pd.DataFrame({"users": [12345]}),
+        "query": "SELECT COUNT(DISTINCT user_id) AS users\nFROM public.users",
+        "tables": ["public.users"],
+        "assumptions": [],
+    }
+
+
+def build(engine_fn=fake_engine, metrics_fn=fake_metrics):
     """Build the graph with the fakes and the test channel."""
-    return make_graph(fake_triage, engine_fn, {CHANNEL})
+    return make_graph(fake_triage, engine_fn, metrics_fn, {CHANNEL})
 
 
 def test_graph_edges():
-    """The graph has the shape of the design: Intake → Triage → Engine → Output."""
+    """The graph has the shape of the design: Intake → Triage → lane → Output."""
     edges = {(edge.source, edge.target) for edge in build().get_graph().edges}
     assert edges == {
         ("__start__", "intake"),
         ("intake", "triage"),
         ("intake", "__end__"),
         ("triage", "engine"),
+        ("triage", "metrics"),
         ("triage", "__end__"),
         ("engine", "output"),
+        ("metrics", "output"),
         ("output", "__end__"),
     }
 
@@ -120,6 +145,73 @@ def test_answer_path(caplog):
     steps = [record.getMessage() for record in caplog.records]
     for step in ("intake", "triage", "engine", "output"):
         assert any(f"step={step}" in message for message in steps)
+
+
+def test_verified_path(caplog):
+    """A verified question gets the ✅ template from Metrics, not the Engine."""
+    engine_calls, metric_calls = [], []
+
+    def engine(question, tables, assumptions):
+        engine_calls.append(question)
+        return fake_engine(question, tables, assumptions)
+
+    def metrics(metric_id):
+        metric_calls.append(metric_id)
+        return fake_metrics(metric_id)
+
+    with caplog.at_level(logging.INFO, logger="ask_data_bot"):
+        state = build(engine_fn=engine, metrics_fn=metrics).invoke(
+            {"event": make_event(f"<@{BOT}> how many users do we have?")}
+        )
+
+    lines = state["reply"].splitlines()
+    assert lines[:6] == [
+        "✅ *Verified:* from a checked, stored query.",
+        "I read this as: Number of user accounts, all time.",
+        "",
+        "users: 12,345",
+        "",
+        "*Based on:* `public.users`",
+    ]
+    assert lines[6].startswith("_Data up to 2026-09-24 · Question ID: ")
+    assert len(lines) == 7
+    assert state["query_reply"] == (
+        "*Query:*\n```SELECT COUNT(DISTINCT user_id) AS users\nFROM public.users```"
+    )
+    assert metric_calls == ["total_users"]
+    assert engine_calls == []
+    steps = [record.getMessage() for record in caplog.records]
+    assert any("step=metrics decision=ok metric=total_users" in m for m in steps)
+
+
+def test_metrics_error_becomes_couldnt_answer(caplog):
+    """A failed stored query still gives a reply and a logged outcome."""
+
+    def failing_metrics(metric_id):
+        raise RuntimeError("database down")
+
+    with caplog.at_level(logging.INFO, logger="ask_data_bot"):
+        state = build(metrics_fn=failing_metrics).invoke(
+            {"event": make_event(f"<@{BOT}> how many users do we have?")}
+        )
+    assert state["reply"].startswith("I couldn't answer this.")
+    assert state["query_reply"] is None
+    assert any("step=metrics decision=error" in r.getMessage() for r in caplog.records)
+
+
+def test_verified_without_a_metric_becomes_couldnt_answer():
+    """A verified route with no metric ID never reaches Metrics."""
+    calls = []
+
+    def metrics(metric_id):
+        calls.append(metric_id)
+        return fake_metrics(metric_id)
+
+    decision = {**fake_triage("users"), "metric": ""}
+    graph = make_graph(make_triage(decision), fake_engine, metrics, {CHANNEL})
+    reply = answer(graph, make_event(f"<@{BOT}> how many users?"))
+    assert reply.startswith("I couldn't answer this.")
+    assert calls == []
 
 
 def test_answer_path_with_a_raw_table():
@@ -165,7 +257,10 @@ def test_refusal_without_a_reason():
 def test_refusal_reason_is_escaped_for_slack():
     """LLM text in a refusal can't turn into Slack markup."""
     graph = make_graph(
-        make_triage(refusal("No <!channel> data.")), fake_engine, {CHANNEL}
+        make_triage(refusal("No <!channel> data.")),
+        fake_engine,
+        fake_metrics,
+        {CHANNEL},
     )
     reply = answer(graph, make_event(f"<@{BOT}> how did it go?"))
     assert reply == "We don't have that data: No &lt;!channel&gt; data."
@@ -254,7 +349,7 @@ def failing_triage(question):
 
 def test_triage_error_becomes_couldnt_answer(caplog):
     """A Triage failure still gives a reply and a logged outcome."""
-    graph = make_graph(failing_triage, fake_engine, {CHANNEL})
+    graph = make_graph(failing_triage, fake_engine, fake_metrics, {CHANNEL})
     with caplog.at_level(logging.INFO, logger="ask_data_bot"):
         reply = answer(graph, make_event(f"<@{BOT}> how much revenue last month?"))
     assert reply.startswith("I couldn't answer this.")
@@ -264,7 +359,7 @@ def test_triage_error_becomes_couldnt_answer(caplog):
 def test_unknown_triage_route_becomes_couldnt_answer():
     """A route v1 doesn't know, like clarify, doesn't crash the run."""
     decision = {**refusal(), "route": "clarify"}
-    graph = make_graph(make_triage(decision), fake_engine, {CHANNEL})
+    graph = make_graph(make_triage(decision), fake_engine, fake_metrics, {CHANNEL})
     reply = answer(graph, make_event(f"<@{BOT}> how did it go?"))
     assert reply.startswith("I couldn't answer this.")
 
@@ -282,7 +377,7 @@ def test_answer_without_tables_or_question_becomes_couldnt_answer(missing):
         calls.append(tables)
         return fake_engine(question, tables, assumptions)
 
-    graph = make_graph(make_triage(decision), engine, {CHANNEL})
+    graph = make_graph(make_triage(decision), engine, fake_metrics, {CHANNEL})
     reply = answer(graph, make_event(f"<@{BOT}> how much revenue?"))
     assert reply.startswith("I couldn't answer this.")
     assert calls == []

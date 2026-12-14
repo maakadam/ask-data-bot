@@ -16,7 +16,7 @@ def log_step(question_id: str, step: str, decision: str, **details) -> None:
     question_id : str
         The question ID that ties all steps of one question together.
     step : str
-        The step: intake, triage, engine, output or slack.
+        The step: intake, triage, engine, metrics, output or slack.
     decision : str
         What the step decided, for example ``"answer"`` or ``"blocked"``.
     **details

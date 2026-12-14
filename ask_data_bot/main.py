@@ -17,6 +17,7 @@ from ask_data_bot.engine.semantic_layer import load_datasets
 from ask_data_bot.graph import make_graph
 from ask_data_bot.slack_app import make_app, parse_allowlist
 from ask_data_bot.triage.router import make_router
+from ask_data_bot.verified.metrics import make_metrics
 
 logger = logging.getLogger("ask_data_bot")
 
@@ -59,9 +60,16 @@ def main() -> None:
     triage_fn = make_router(llm)
 
     setup_pandasai(ENGINE_MODEL)
-    engine_fn = make_engine(load_datasets(read_connection()))
+    datasets = load_datasets(read_connection())
+    engine_fn = make_engine(datasets)
 
-    graph = make_graph(triage_fn, engine_fn, allowed_channels)
+    def run_query(table, sql):
+        """Run a stored query on the read-only role, through the Engine's loader."""
+        return datasets[table]["df"].execute_sql_query(sql)
+
+    metrics_fn = make_metrics(run_query)
+
+    graph = make_graph(triage_fn, engine_fn, metrics_fn, allowed_channels)
     app = make_app(graph, os.environ["SLACK_BOT_TOKEN"])
     SocketModeHandler(app, os.environ["SLACK_APP_TOKEN"]).start()
 

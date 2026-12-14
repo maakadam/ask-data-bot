@@ -80,7 +80,7 @@ wasn't tested.
 
 | # | Story | Today |
 |---|---|---|
-| C1 | As a PM, I ask how much revenue we made last month, our total revenue or how many users we have, and get a ✅ verified number. | Last month works, but as 🔍 (Q1); totals not tested |
+| C1 | As a PM, I ask how much revenue we made last month, our total revenue or how many users we have, and get a ✅ verified number. | Built as ✅ (item 13); Q1 to check by hand |
 | C2 | As a marketer, I ask how many people signed up in a month, split by device or region, and get a small table. | Works for device (Q2); region not tested |
 | C3 | As an analyst, I ask for revenue by payment method in a month, and get a small table. | Works |
 | C4 | As a PM, I ask how many subscriptions paid in a period. | Not tested |
@@ -92,7 +92,7 @@ wasn't tested.
 | C10 | As a PM, I ask for our trial-to-paid conversion rate, counting only trials that have ended. | "Not in the bot yet" (Q4) |
 | C11 | As an analyst, I ask about subscriptions, plans or churn. | "Not in the bot yet" |
 | C12 | As a marketer, I ask for revenue by region, which needs two tables (a join). | "Not in the bot yet" |
-| C13 | Every answer says which tables it used and what it assumed, is labelled ✅ (verified lane) or 🔍 "check before sharing" (exploratory lane), and is followed by its query in the thread. | Works for 🔍 (no ✅ lane yet) |
+| C13 | Every answer says which tables it used and what it assumed, is labelled ✅ (verified lane) or 🔍 "check before sharing" (exploratory lane), and is followed by its query in the thread. | Works for 🔍 and ✅ (item 13) |
 | C14 | As a PM, I see how the bot read my question ("I read this as: …"), so I can tell if it misunderstood me. | Works |
 
 ### The bot can't, and says so
@@ -290,7 +290,6 @@ before acceptance, if the user decides to.
 ## Gaps between this spec and the build
 
 - Only payments and users are in the bot, one table per question, with no joins.
-- No Metrics lane and no ✅ label.
 - The Engine has the strict guardrail, the code check, the secret search and the
   50-row / 3,000-character caps; C6 and C8 fail today, C7 may.
 - docs/DECISIONS.md still describes the v1 build as it is (`V1_VIEWS`, two tables are "not
