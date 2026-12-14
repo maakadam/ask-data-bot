@@ -15,63 +15,58 @@ How it's used:
 - When the PR is merged, move the item under Done, with its PR number, in the next PR.
 - Every code PR updates the docs/DECISIONS.md entries its change makes stale, and may touch
   docs/DECISIONS.md, docs/build-assumptions.md and this file.
-- The bot keeps answering end to end after every PR. Until items 16 and 17 land, Triage's
-  code refuses a question on tables the Engine hasn't loaded, or on more than one table, with
-  a reason that says so: a temporary rule those items remove.
+- The bot keeps answering end to end after every PR. Until item 17 lands, Triage's code
+  refuses a question on more than one table, with a reason that says so: a temporary rule
+  that item removes (item 16 removed the one for tables the Engine hadn't loaded).
 
 Open items come first, in build order; finished ones are under Done at the end. Numbers stay
 as given, so 6 and 7 keep theirs. Item 8 (PandasAI in a Docker sandbox) left v1 with
 docs/MVP.md: running without it is an accepted risk (MVP, Engine), and it is the later fix.
 Its number isn't reused.
 
-## 15. No refusing caps
-
-- **Branch:** `fix/engine-caps`
-- **Goal:** a long table is cut instead of refused, and an empty result gets its own reply.
-- **Closes:** "the 50-row / 3,000-character caps; C6 and C8 fail today, C7 may."
-- **May touch:** `ask_data_bot/engine/reasoner.py`, `ask_data_bot/output/`, tests.
-- **Out of scope:** charts, percentages.
-- **Done when:**
-  - A table over 100 rows is posted cut at 100, with "showing 100 of N rows"; no length cap
-    that refuses. Widened in review: a result over 8,000 characters is cut too, with a note,
-    since a reply over Slack's message limit isn't posted at all.
-  - An empty result or a NaN replies "No data for that period."
-  - PandasAI is told to answer as a number, text or table, never a chart.
-  - An answer still needs at least one checked query that ran.
-  - Offline tests cover the cut, the empty result and the NaN.
-
-## 16. All index tables
+## 16. The public base tables
 
 - **Branch:** `feature/all-tables`
-- **Goal:** every table in the index, except the excluded one, can be asked about.
+- **Goal:** every `public` base table in the index can be asked about.
+  Narrowed in the build (user's choice, 2026-12-14): first every index table but the excluded
+  one; the marts and ml tables are now left out, as outside the assignment's scope (they
+  overlapped with the base tables and caused the Q3 and Q4 misses in the hand check).
+  Widened again (user's choice, 2026-12-14): Triage and the Engine read one file per table,
+  so they can't drift; Q3 was refused because Triage never saw the `active_users` measure
+  the Engine's file defined.
 - **Closes:** "Only payments and users are in the bot" (the "one table per question, with no
   joins" part is in item 17).
 - **May touch:** `ask_data_bot/engine/` (new schema files, `semantic_layer.py`),
-  `ask_data_bot/triage/` (`V1_VIEWS`, the temporary rule for unloaded tables), tests.
-- **Out of scope:** joins (item 17), editing `index.yaml` (re-copy only).
+  `ask_data_bot/triage/` (`V1_VIEWS`, the temporary rule for unloaded tables, the Router
+  prompt), tests. Widened after the failed hand check: `graph.py`, to log the LLM's tables on
+  a refusal (`llm_tables=`), so a refusal in code can be explained from the log. Widened
+  again: `ask_data_bot/knowledge/` (the table files move there from `engine/schemas/`, and
+  the copied `index.yaml` goes).
+- **Out of scope:** joins (item 17), the marts and ml tables.
 - **Done when:**
   - Hand-written schema files, from the Beam table files, for `public.sessions`,
-    `public.subscriptions`, `public.trials`, `marts.user_activity_metrics`,
-    `ml.churn_snapshot` and `ml.trial_snapshot`, the last two read through their `_latest`
-    views.
-  - A table name from the LLM may also be its `_latest` view.
-  - The Engine loads the tables from the index, not `V1_VIEWS`; the temporary rule for
-    unloaded tables is gone.
-  - Offline tests: every index table loads, and the `_latest` names pass the check.
+    `public.subscriptions` and `public.trials`.
+  - The Engine and Triage take the tables from one file per table in `knowledge/tables/`
+    (summary, measures, columns and the PandasAI schema), not `V1_VIEWS` or `index.yaml`;
+    Triage sees the measures and their definitions. The temporary rule for unloaded tables is gone.
+  - The Router prompt asks for the fewest tables that hold the question.
+  - Offline tests: every v1 table loads, every table file has the keys both sides read, and
+    no marts or ml table reaches Triage or the Engine.
   - You check by hand in the test channel that questions 3 and 4 get answers.
 
 ## 17. Joins in the Engine
 
 - **Branch:** `feature/engine-joins`
 - **Goal:** a question can use several tables: the agent gets one dataframe per table Triage
-  named, and the join keys from the index's `joins` list.
+  named, and the join keys, written into the table files from ai-analyst-start's index
+  `joins` list.
 - **Closes:** "one table per question, with no joins" and the Engine getting "one view".
 - **May touch:** `ask_data_bot/engine/`, `ask_data_bot/triage/` (the temporary rule for
   several tables), `graph.py`, tests.
-- **Out of scope:** joins not in the index.
+- **Out of scope:** joins not in ai-analyst-start's index.
 - **Done when:**
   - The Engine gets a list of tables and builds one dataframe each; the prompt gives the
-    index's joins between them.
+    joins between them, from the table files.
   - The guardrail accepts a join over the tables Triage named and nothing else.
   - The temporary rule for several tables is gone.
   - Offline tests cover a two- and a three-table question with a fake PandasAI.
@@ -366,3 +361,19 @@ Before the backlog: graph skeleton with real Intake and Output (PR #4).
   - No code check on the generated Python and no secret search in the answer.
   - The schema files have no "no joins, no WITH" left.
   - Offline tests cover each rule, plus a WITH and a window-function query passing.
+
+### 15. No refusing caps (PR #22)
+
+- **Branch:** `fix/engine-caps`
+- **Goal:** a long table is cut instead of refused, and an empty result gets its own reply.
+- **Closes:** "the 50-row / 3,000-character caps; C6 and C8 fail today, C7 may."
+- **May touch:** `ask_data_bot/engine/reasoner.py`, `ask_data_bot/output/`, tests.
+- **Out of scope:** charts, percentages.
+- **Done when:**
+  - A table over 100 rows is posted cut at 100, with "showing 100 of N rows"; no length cap
+    that refuses. Widened in review: a result over 8,000 characters is cut too, with a note,
+    since a reply over Slack's message limit isn't posted at all.
+  - An empty result or a NaN replies "No data for that period."
+  - PandasAI is told to answer as a number, text or table, never a chart.
+  - An answer still needs at least one checked query that ran.
+  - Offline tests cover the cut, the empty result and the NaN.

@@ -1,19 +1,29 @@
-# PandasAI v3 schema for public.payments, written by hand for v1 from
-# ai-analyst-start's knowledge/beam/payments.yaml (commit 2aee4fe).
+# The v1 table public.payments, for Triage and the Engine (see README.md).
+# Written by hand from ai-analyst-start's knowledge/beam/payments.yaml (commit
+# 2aee4fe).
+# summary is for Triage: the table's description in index.yaml (commit
+# 2aee4fe), trimmed of anything this table can't answer alone.
 # Left out: the renewal and churn measures (they need public.subscriptions),
 # the derived dimensions, the joins and the golden queries.
-# No connection here: the Engine adds the read-only login from env vars.
-# role is ours: PandasAI ignores it, and it never reaches
-# its prompt. No double quotes in the description: PandasAI puts it inside a
-# double-quoted attribute.
+
+table: public.payments
+summary: >-
+  One row per payment transaction on a subscription. Use it for revenue, paying subscriptions, prices and payment methods.
 
 name: payments
 
-description: |
+description: >-
   One row per payment transaction on a subscription. Use it for revenue, paying subscriptions, prices and payment methods.
-  Measures (use these definitions):
-  - revenue_usd = SUM(amount_usd) of the payments in the period: cash collected. Annual plans count in full when charged, not spread over the year.
-  - paying_subscriptions = COUNT(DISTINCT subscription_id) of the payments in the period: subscriptions with at least one payment. Some monthly subscriptions are charged twice in a month, so always count distinct subscription_id, never payment rows.
+
+measures:
+  - name: revenue_usd
+    definition: >-
+      SUM(amount_usd) of the payments in the period: cash collected. Annual plans count in full when charged, not spread over the year.
+  - name: paying_subscriptions
+    definition: >-
+      COUNT(DISTINCT subscription_id) of the payments in the period: subscriptions with at least one payment. Some monthly subscriptions are charged twice in a month, so always count distinct subscription_id, never payment rows.
+
+rules: |
   Rules:
   - A period includes its start and excludes its end: payment_date >= start AND payment_date < end.
   - Query only this table, and return only aggregates, never single rows. In the output, IDs may only be counted. WITH and window functions are fine.

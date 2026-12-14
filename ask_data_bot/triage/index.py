@@ -1,111 +1,75 @@
-"""The knowledge index: the short list of data we have, read by the Router.
+"""The v1 tables: one file per table, read by both Triage and the Engine.
 
-The index is copied from ai-analyst-start (see ``knowledge/beam/README.md``).
-Which of its tables the Engine has loaded is set here, in ``V1_VIEWS``.
+Each file in ``knowledge/tables/`` holds all we know about one table (see its
+README.md): the summary, measures and columns Triage matches on, and the
+PandasAI schema the Engine queries with. The files in the folder are the v1
+tables. Read here rather than in engine/semantic_layer.py, which imports this
+module and PandasAI.
 """
 
 from pathlib import Path
 
 import yaml
 
-INDEX_PATH = Path(__file__).parent.parent / "knowledge" / "beam" / "index.yaml"
+TABLES_DIR = Path(__file__).parent.parent / "knowledge" / "tables"
 
-# The Engine's schema files, one per loaded view. Triage only reads their
-# columns. Read here rather than through engine/semantic_layer.py, which
-# imports this module and PandasAI.
-SCHEMA_DIR = Path(__file__).parent.parent / "engine" / "schemas"
-
-# The views the Engine has loaded. Until backlog item 16, code refuses a question
-# on any other table (a temporary rule; see check_route in router.py).
-V1_VIEWS = ("public.payments", "public.users")
-
-# Matching notes the copied index can't carry, one line per known trap found in
+# Matching notes the table files can't carry, one line per known trap found in
 # testing. Empty for now: the churn note went with item 10 (docs/MVP.md, Triage).
 V1_NOTES: tuple[str, ...] = ()
 
 
-def load_index(path: Path = INDEX_PATH) -> list[dict]:
-    """Read the tables from the knowledge index.
+def load_tables(tables_dir: Path = TABLES_DIR) -> list[dict]:
+    """Read the v1 tables: one per file, in file-name order.
 
     Parameters
     ----------
-    path : pathlib.Path, optional
-        The index file. Defaults to the copied Beam index.
+    tables_dir : pathlib.Path, optional
+        The folder of table files. Defaults to ``knowledge/tables``.
 
     Returns
     -------
     list of dict
-        One dict per table, each with at least ``table`` and ``description``.
-
-    Raises
-    ------
-    ValueError
-        If a view in ``V1_VIEWS`` is missing from the index.
+        One dict per table file, as written, with at least ``table``,
+        ``summary``, ``measures`` and ``columns``.
     """
-    with open(path, encoding="utf-8") as file:
-        tables = yaml.safe_load(file)["tables"]
-    names = {table["table"] for table in tables}
-    missing = [view for view in V1_VIEWS if view not in names]
-    if missing:
-        raise ValueError(f"Views missing from the knowledge index: {missing}")
+    tables = []
+    for path in sorted(tables_dir.glob("*.yaml")):
+        with open(path, encoding="utf-8") as file:
+            tables.append(yaml.safe_load(file))
     return tables
 
 
-def load_columns(view: str, schema_dir: Path = SCHEMA_DIR) -> list[tuple[str, str]]:
-    """Read a loaded view's columns from its Engine schema file.
-
-    Parameters
-    ----------
-    view : str
-        The view, for example ``"public.users"``.
-    schema_dir : pathlib.Path, optional
-        The folder of schema files. Defaults to the Engine's.
-
-    Returns
-    -------
-    list of tuple of (str, str)
-        The name and one-line description of each column, in file order.
-
-    Raises
-    ------
-    FileNotFoundError
-        If the view has no schema file.
-    """
-    path = schema_dir / f"{view.split('.')[-1]}.yaml"
-    with open(path, encoding="utf-8") as file:
-        columns = yaml.safe_load(file)["columns"]
-    return [
-        (column["name"], " ".join(str(column["description"]).split()))
-        for column in columns
-    ]
+def one_line(text: str) -> str:
+    """Join a description onto one line, with single spaces."""
+    return " ".join(str(text).split())
 
 
 def describe_tables(tables: list[dict]) -> str:
-    """List every table for the Router prompt, with the columns of loaded ones.
+    """List every table for the Router prompt, with its measures and columns.
 
-    Each table gets one line. A table in ``V1_VIEWS`` also gets one indented
-    line per column, from its schema file, so the LLM can see what data the
-    table holds. The list doesn't say which tables the Engine has loaded: the
-    LLM matches the question to the data we have, and code applies the
-    temporary rule.
+    Each table gets one line, then one indented line per measure (with its
+    definition, the Engine's own) and per column, so the LLM can see what data
+    the table holds.
 
     Parameters
     ----------
     tables : list of dict
-        The tables from ``load_index``.
+        The tables from ``load_tables``.
 
     Returns
     -------
     str
-        Lines of the form ``- schema.table: description``, each loaded table
-        followed by lines of the form ``  - column: description``.
+        Lines of the form ``- schema.table: summary``, each table followed by
+        ``  Measures:``, lines of the form ``  - measure: definition``,
+        ``  Columns:`` and lines of the form ``  - column: description``.
     """
     lines = []
     for table in tables:
-        description = " ".join(str(table["description"]).split())
-        lines.append(f"- {table['table']}: {description}")
-        if table["table"] in V1_VIEWS:
-            lines.append("  Columns:")
-            for name, column_description in load_columns(table["table"]):
-                lines.append(f"  - {name}: {column_description}")
+        lines.append(f"- {table['table']}: {one_line(table['summary'])}")
+        lines.append("  Measures:")
+        for measure in table["measures"]:
+            lines.append(f"  - {measure['name']}: {one_line(measure['definition'])}")
+        lines.append("  Columns:")
+        for column in table["columns"]:
+            lines.append(f"  - {column['name']}: {one_line(column['description'])}")
     return "\n".join(lines)

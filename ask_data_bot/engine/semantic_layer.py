@@ -1,32 +1,31 @@
-"""The semantic layer for the Engine: one PandasAI dataset per v1 view.
+"""The semantic layer for the Engine: one PandasAI dataset per v1 table.
 
-Each view has a PandasAI v3 schema file in ``engine/schemas/``, written by hand
-for v1. The files hold no connection: the read-only login is added here, from
-env vars, and stays in memory. ``pai.create`` is not used: it would write the
-schema, password included, to disk.
+Each v1 table has one file in ``knowledge/tables/`` (``load_tables``), shared
+with Triage and written by hand. It holds a PandasAI v3 schema plus our own
+keys; the description PandasAI shows the LLM is built here from the file's
+description, measures and rules. The files hold no connection: the read-only
+login is added here, from env vars, and stays in memory. ``pai.create`` is not
+used: it would write the schema, password included, to disk.
 """
 
-from pathlib import Path
 from typing import TypedDict
 
 import pandas as pd
-import yaml
 from pandasai.data_loader.semantic_layer_schema import SemanticLayerSchema
 from pandasai.data_loader.sql_loader import SQLDatasetLoader
 
-from ask_data_bot.triage.index import V1_VIEWS
-
-SCHEMA_DIR = Path(__file__).parent / "schemas"
+from ask_data_bot.triage.index import load_tables
 
 
 class EngineDataset(TypedDict):
-    """One v1 view, ready for the Engine.
+    """One v1 table, ready for the Engine.
 
     ``df`` is the PandasAI dataframe (or a fake in tests). ``table_names`` are
-    the names a query may use for the view: PandasAI's dataset name and the
-    full view name. ``id_columns`` are the ID columns, which a query may only
-    count in its output. ``time_columns`` are the timestamp columns, which a
-    query may not group by raw.
+    the names a query may use for the table: PandasAI's dataset name and the
+    full table name.
+    ``id_columns`` are the ID columns, which a query may only count in its
+    output. ``time_columns`` are the timestamp columns, which a query may not
+    group by raw.
     """
 
     view: str
@@ -36,27 +35,30 @@ class EngineDataset(TypedDict):
     time_columns: set[str]
 
 
-def load_schema_file(view: str) -> dict:
-    """Read a view's schema file.
+def build_description(table: dict) -> str:
+    """Build the description PandasAI shows the LLM, from a table file.
 
     Parameters
     ----------
-    view : str
-        The view, for example ``"public.payments"``.
+    table : dict
+        A table from ``load_tables``.
 
     Returns
     -------
-    dict
-        The schema file as a dict, with our own key (``role`` on the columns)
-        still in it.
+    str
+        The file's description, a Measures section with one ``- name =
+        definition`` line per measure, then the file's rules and notes.
     """
-    path = SCHEMA_DIR / f"{view.split('.')[-1]}.yaml"
-    with open(path, encoding="utf-8") as file:
-        return yaml.safe_load(file)
+    lines = [" ".join(table["description"].split())]
+    lines.append("Measures (use these definitions):")
+    for measure in table["measures"]:
+        definition = " ".join(measure["definition"].split())
+        lines.append(f"- {measure['name']} = {definition}")
+    return "\n".join(lines) + "\n" + table["rules"]
 
 
 def load_datasets(connection: dict) -> dict[str, EngineDataset]:
-    """Build one dataset per v1 view. Nothing is read from the database yet.
+    """Build one dataset per v1 table. Nothing is read from the database yet.
 
     Parameters
     ----------
@@ -67,13 +69,16 @@ def load_datasets(connection: dict) -> dict[str, EngineDataset]:
     Returns
     -------
     dict of str to EngineDataset
-        The datasets, keyed by view.
+        The datasets, keyed by the full table name, for example
+        ``"public.payments"``.
     """
     datasets = {}
-    for view in V1_VIEWS:
-        data = load_schema_file(view)
+    for data in load_tables():
+        view = data["table"]
         data["source"]["connection"] = connection
-        # PandasAI ignores the keys it doesn't know (role).
+        data["description"] = build_description(data)
+        # PandasAI ignores the keys it doesn't know: table, summary, measures,
+        # rules and the columns' role.
         schema = SemanticLayerSchema(**data)
         df = SQLDatasetLoader(schema, f"beam/{schema.name}").load()
         # PandasAI puts the first 5 rows of the view in every prompt. An empty

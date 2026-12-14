@@ -1,6 +1,6 @@
 """The Router: Triage's one LLM call, and the code that checks it.
 
-The LLM matches the question to the tables in the knowledge index, says which
+The LLM matches the question to the v1 tables (``load_tables``), says which
 verified metric it asks for (if any), recommends a route (``exploratory``,
 ``verified`` or ``refuse``, with a short reason for a refusal) and rewrites the
 question precisely. Plain code then checks the recommendation
@@ -16,21 +16,26 @@ from pydantic import BaseModel, Field
 
 from ask_data_bot.config import ANALYSIS_DATE, last_complete_month
 from ask_data_bot.graph import TriageDecision
-from ask_data_bot.triage.index import (
-    V1_NOTES,
-    V1_VIEWS,
-    describe_tables,
-    load_index,
-)
+from ask_data_bot.triage.index import V1_NOTES, describe_tables, load_tables
 from ask_data_bot.verified.metrics import METRICS
 
 PROMPTS_DIR = Path(__file__).parent / "prompts"
 
-# Refusal reasons for the temporary rule in docs/BACKLOG.md: the Engine reads
-# only V1_VIEWS (until item 16), one table per question (until item 17). The
-# reply puts them after "We don't have that data: ".
-REASON_NOT_LOADED = "the bot can't answer questions on this data yet."
+# The refusal reason for the temporary rule in docs/BACKLOG.md: one table per
+# question, until item 17 (joins). The reply puts it after "We don't have that
+# data: ".
 REASON_SEVERAL_TABLES = "the bot can't yet combine these kinds of data in one question."
+
+
+class UnknownTablesError(ValueError):
+    """The LLM named tables outside the v1 tables: a bad reply.
+
+    ``tables`` holds the names, so the graph can log them.
+    """
+
+    def __init__(self, tables: list[str]):
+        super().__init__(f"Router named tables outside the v1 tables: {tables!r}")
+        self.tables = tables
 
 
 class RouterReply(BaseModel):
@@ -39,11 +44,11 @@ class RouterReply(BaseModel):
     # First, so the model names what no table holds before it picks tables
     # (item 20: question 5 was answered with a stand-in for its split).
     missing: list[str] = Field(
-        description="The parts of the question that no listed column holds and "
-        "no table description covers, or an empty list."
+        description="The parts of the question that no listed measure or column "
+        "holds and no table description covers, or an empty list."
     )
     # Plain strings, not a list of the known names: the model must be able to
-    # name a table outside the index, so check_route() can catch it.
+    # name a table outside the v1 tables, so check_route() can catch it.
     tables: list[str] = Field(
         description="The tables the question needs, or an empty list."
     )
@@ -105,7 +110,7 @@ def build_prompt(tables: list[dict]) -> str:
     Parameters
     ----------
     tables : list of dict
-        The tables from ``load_index``.
+        The tables from ``load_tables``.
 
     Returns
     -------
@@ -130,7 +135,7 @@ def check_route(reply: RouterReply, known: set[str]) -> tuple[str, list[str], st
     reply : RouterReply
         The LLM's reply.
     known : set of str
-        The table names in the knowledge index.
+        The v1 table names, from ``load_tables``.
 
     Returns
     -------
@@ -142,9 +147,10 @@ def check_route(reply: RouterReply, known: set[str]) -> tuple[str, list[str], st
 
     Raises
     ------
-    ValueError
-        If an answer names a table outside the knowledge index: a bad LLM
-        reply, which the graph turns into the couldn't-answer reply.
+    UnknownTablesError
+        If an answer names a table outside the v1 tables: a bad LLM
+        reply, which the graph turns into the couldn't-answer reply and logs
+        with the names.
     """
     # A refusal wins whatever tables came with it: the safer side.
     if reply.route == "refuse":
@@ -155,17 +161,15 @@ def check_route(reply: RouterReply, known: set[str]) -> tuple[str, list[str], st
         return "refuse", [], reply.reason.strip()
     unknown = [name for name in reply.tables if name not in known]
     if unknown:
-        raise ValueError(f"Router named tables outside the index: {unknown!r}")
+        raise UnknownTablesError(unknown)
     # Keep the order the LLM gave, without repeats.
     tables = list(dict.fromkeys(reply.tables))
     if not tables:
         # An answer needs a table; the LLM's reason is for refusals only.
         return "refuse", [], ""
-    # The temporary rule (docs/BACKLOG.md), until items 16 and 17.
+    # The temporary rule (docs/BACKLOG.md), until item 17.
     if len(tables) > 1:
         return "refuse", [], REASON_SEVERAL_TABLES
-    if tables[0] not in V1_VIEWS:
-        return "refuse", [], REASON_NOT_LOADED
     return "exploratory", tables, ""
 
 
@@ -203,18 +207,17 @@ def make_router(llm, tables: list[dict] | None = None):
     llm : langchain_core.language_models.BaseChatModel
         The chat model, for example ``ChatOpenAI``. Tests pass a fake.
     tables : list of dict, optional
-        The tables from the knowledge index. Read from the index file if not
-        given.
+        The v1 tables. Read from the table files if not given.
 
     Returns
     -------
     callable
         Takes the question and returns a ``TriageDecision``. It raises if the
-        LLM fails or names a table outside the index; the graph turns that
+        LLM fails or names a table outside the v1 tables; the graph turns that
         into the couldn't-answer reply.
     """
     if tables is None:
-        tables = load_index()
+        tables = load_tables()
     # Both prompts are read once here, so a missing file fails at startup.
     prompt = build_prompt(tables)
     request = load_prompt("request.md")
@@ -226,6 +229,8 @@ def make_router(llm, tables: list[dict] | None = None):
         messages = [("system", prompt), ("human", request.format(question=question))]
         reply = router_llm.invoke(messages)
         route, checked_tables, reason = check_route(reply, known)
+        # As the LLM gave them, for the log: check_route drops them on refusal.
+        llm_tables = list(reply.tables)
         if route == "refuse":
             return {
                 "route": route,
@@ -234,6 +239,7 @@ def make_router(llm, tables: list[dict] | None = None):
                 "assumptions": [],
                 "reason": reason,
                 "metric": "",
+                "llm_tables": llm_tables,
             }
         metric = check_metric(reply, checked_tables)
         if metric:
@@ -246,6 +252,7 @@ def make_router(llm, tables: list[dict] | None = None):
                 "assumptions": [],
                 "reason": "",
                 "metric": metric,
+                "llm_tables": llm_tables,
             }
         # Without a rewrite the Engine gets the user's own words.
         rewritten = reply.rewritten_question.strip() or question
@@ -256,6 +263,7 @@ def make_router(llm, tables: list[dict] | None = None):
             "assumptions": list(reply.assumptions),
             "reason": "",
             "metric": "",
+            "llm_tables": llm_tables,
         }
 
     return triage

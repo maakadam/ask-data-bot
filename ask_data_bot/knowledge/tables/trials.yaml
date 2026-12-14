@@ -1,0 +1,63 @@
+# The v1 table public.trials, for Triage and the Engine (see README.md).
+# Written by hand from ai-analyst-start's knowledge/beam/trials.yaml (commit
+# c2e71f5).
+# summary is for Triage: the table's description in index.yaml (commit
+# 2aee4fe), trimmed of anything this table can't answer alone.
+# Left out: the join and the golden query (its weekly split is one
+# DATE_TRUNC away).
+
+table: public.trials
+summary: >-
+  One row per 14-day full-access trial. Use it for trials, trial outcomes and trial-to-paid conversion. Trials launched on 2026-08-01, so there is no trial data before then. A trial converts to a paid plan automatically at ends_at unless the user cancels during it. A converted trial starts a monthly or annual subscription on outcome_at; a canceled trial leaves the user on a free plan starting at ends_at.
+
+name: trials
+
+description: >-
+  One row per 14-day full-access trial. Use it for trials, trial outcomes and trial-to-paid conversion. Trials launched on 2026-08-01, so there is no trial data before then. A trial converts to a paid plan automatically at ends_at unless the user cancels during it.
+
+measures:
+  - name: matured_trials
+    definition: >-
+      COUNT(trial_id) of the trials with ends_at < DATE '2026-09-25' (ended by the analysis date, so their outcome is final), started in the period if one is asked. This is the denominator of the conversion rate.
+  - name: converted_trials
+    definition: >-
+      COUNT(trial_id) of the matured trials with outcome = 'converted'.
+  - name: trial_conversion_rate
+    definition: >-
+      converted_trials / matured_trials. Never divide by all trials or by trials with an outcome: trials still running would pull the rate down.
+
+rules: |
+  Rules:
+  - A period includes its start and excludes its end: started_at >= start AND started_at < end.
+  - Query only this table, and return only aggregates, never single rows. In the output, IDs may only be counted. WITH and window functions are fine.
+  - Never group by started_at, ends_at or outcome_at itself: group by DATE_TRUNC('day', 'week' or 'month', started_at) or started_at::date.
+  Notes:
+  - Cancels fall only on trial days 5 to 14 (day 1 is the start day); every conversion falls on the ends_at day.
+
+source:
+  type: postgres
+  # The bare name: PandasAI 3.0.0 quotes public.trials as one identifier,
+  # which Postgres can't find. The search_path finds it in public.
+  table: trials
+
+columns:
+  - name: trial_id
+    type: integer
+    description: Unique identifier for the trial.
+    role: id
+  - name: user_id
+    type: integer
+    description: The user on the trial.
+    role: id
+  - name: started_at
+    type: datetime
+    description: Date and time when the trial started.
+  - name: ends_at
+    type: datetime
+    description: Date and time when the trial ends, 14 days after started_at. The trial converts to paid at this moment unless canceled first.
+  - name: outcome
+    type: string
+    description: How the trial ended. One of converted or canceled. Empty while the trial is still running; an empty outcome is not a failure, so never count it as canceled.
+  - name: outcome_at
+    type: datetime
+    description: When the outcome happened. Empty while the trial is still running.

@@ -25,7 +25,7 @@ get better by removing limits that v1 put in.
 | Triage paths | Answer or refuse ("we don't have that data") |
 | Exploratory lane (Engine) | PandasAI on the tables Triage picks, joins included, no confirm step. Labelled 🔍 |
 | Verified lane (Metrics) | Three stored metrics (total users, total revenue, revenue last month), no parameters, no LLM. Labelled ✅ |
-| Data | Every table in the knowledge index (`index.yaml`), except the one it marks excluded |
+| Data | The five `public` base tables, one file each in `knowledge/tables/`, read by Triage and the Engine; the marts and ml tables are out of scope |
 | Thread context | Not used |
 
 **Analysis date:** one date for the whole bot, hard-coded as 2026-09-24, the last day of
@@ -33,12 +33,13 @@ the data snapshot. "Today", "this month" and "last month" are read from it, neve
 real date; the last complete month is August 2026. Triage, the Engine and Metrics all use
 it, and every answer states it in its footer. The data is a fixed snapshot, so the date
 only changes if the data does. (A per-table lookup doesn't work across all tables:
-`public.sessions` runs two days past it, and `ml.churn_snapshot` holds one snapshot from
-2026-04-30.)
+`public.sessions` runs two days past it.)
 
-The tables: `public.payments`, `public.users`, `public.sessions`, `public.subscriptions`,
-`public.trials`, `marts.user_activity_metrics`, `ml.churn_snapshot` and
-`ml.trial_snapshot` (the last two read through their `_latest` views, as the index says).
+The tables: `public.payments`, `public.users`, `public.sessions`, `public.subscriptions` and
+`public.trials`. The database also has `marts.user_activity_metrics`, `ml.churn_snapshot`
+and `ml.trial_snapshot`; they are outside the assignment's scope and overlap with the base
+tables (daily activity, trial and churn predictions), so v1 has no file for them (the
+user's choice, 2026-12-14).
 
 ## When v1 is done
 
@@ -64,8 +65,8 @@ the metric can't pass:
 Only the user and the course graders ask questions, in the test channel. Nobody is trying
 to break the bot.
 
-- **Kept: brakes against the LLM's own mistakes.** Read-only database role, only the tables
-  in the knowledge index, aggregates only (no single rows or personal data in a reply).
+- **Kept: brakes against the LLM's own mistakes.** Read-only database role, only the v1 tables
+  from the table files, aggregates only (no single rows or personal data in a reply).
   Simple checks, enough to stop an LLM that writes `SELECT *` by accident.
 - **Dropped: hardening against an attacker.** No more rules written to stop a person who
   is trying to get round the checks. A limit that narrows what the bot can answer, without
@@ -88,9 +89,9 @@ wasn't tested.
 | C6 | As an analyst, I ask for signups per day over a quarter (about 90 rows), and get the table. | Built (item 15, no cap below 100 rows); to check by hand |
 | C7 | As an analyst, I ask for each payment method's share of revenue. | Not tested; window functions allowed since item 14 |
 | C8 | As a PM, I ask about a period with no data (for example 2024), and am told there is no data for it. | Built (item 15, "No data for that period."); to check by hand |
-| C9 | As a PM, I ask how many active users we had last month. | "Not in the bot yet" (Q3) |
-| C10 | As a PM, I ask for our trial-to-paid conversion rate, counting only trials that have ended. | "Not in the bot yet" (Q4) |
-| C11 | As an analyst, I ask about subscriptions, plans or churn. | "Not in the bot yet" |
+| C9 | As a PM, I ask how many active users we had last month. | Built (item 16, sessions); Q3 to check by hand |
+| C10 | As a PM, I ask for our trial-to-paid conversion rate, counting only trials that have ended. | Built (item 16, trials); Q4 to check by hand |
+| C11 | As an analyst, I ask about subscriptions, plans or churn. | Built for one table (item 16); monthly churn needs payments too (item 17) |
 | C12 | As a marketer, I ask for revenue by region, which needs two tables (a join). | "Not in the bot yet" |
 | C13 | Every answer says which tables it used and what it assumed, is labelled ✅ (verified lane) or 🔍 "check before sharing" (exploratory lane), and is followed by its query in the thread. | Works for 🔍 and ✅ (item 13) |
 | C14 | As a PM, I see how the bot read my question ("I read this as: …"), so I can tell if it misunderstood me. | Works |
@@ -134,14 +135,14 @@ before acceptance, if the user decides to.
 
 ### Triage
 
-- **In (from Scope):** matches the question to the tables in the index, and says whether it
+- **In (from Scope):** matches the question to the v1 tables from the table files, and says whether it
   asks for exactly one of the verified metrics (see Metrics). "Revenue last month" matches
   whether it is asked as "last month" or as "August 2026". A question with a split, another
   period or any other change goes to the exploratory lane, not the metric.
 - **The LLM recommends, the code checks.** One LLM call returns the tables, the
   assumptions, which verified metric the question is (if any), and a recommended route
   (answer or refuse, with a short reason for a refusal). The code doesn't decide the route;
-  it checks the recommendation against the brakes: table names must be in the index, an
+  it checks the recommendation against the brakes: table names must be v1 tables, an
   answer needs at least one table, and "verified" holds only for a metric ID in the list,
   with that metric's table. When they disagree, the safer side wins: an answer without tables is
   refused, and a verified route that fails the check goes to the exploratory lane.
@@ -162,7 +163,7 @@ before acceptance, if the user decides to.
   | `question`: the user's words, unchanged | ✓ | ✓ | ✓ |
   | `rewritten_question` | ✓, given to the Engine | ✓, shown only | empty |
   | `route`: `exploratory`, `verified` or `refuse` | ✓ | ✓ | ✓ |
-  | `tables`: names from the index, checked | one or more | the metric's table | empty |
+  | `tables`: names of v1 tables, checked | one or more | the metric's table | empty |
   | `metric`: an ID from a fixed list in code | empty | for example `revenue_last_month` | empty |
   | `assumptions`: how unclear words were read | ✓, also given to the Engine | ✓ | empty |
   | `reason`: why it was refused | empty | empty | ✓ |
@@ -173,29 +174,27 @@ before acceptance, if the user decides to.
 - **The Engine gets only the tables Triage named.** A focused prompt; a missed table ends
   in "couldn't answer", which shows in testing, rather than a wrong table giving a wrong
   number nobody notices.
-- **Triage sees each table's columns.** Name and one-line description per column, read from
-  the Engine's schema files, next to the table descriptions from the index. The LLM can then
+- **Triage sees each table's measures and columns.** Each measure's name and definition, and the name
+  and one-line description of each column, next to the table's summary, all from the same table
+  file the Engine reads. "Active users" then matches the `active_users` measure. The LLM can then
   see that no table has, for example, a marketing-channel column (Q5), and rewrite
   questions in the tables' own terms. The columns alone didn't stop Q5 being answered
   with signup device as a stand-in, so the LLM also lists the parts of the question no
   table holds (`missing`), and code refuses any reply where that list isn't empty (item 20).
 - **No hand-written matching notes to start with.** The churn note is dropped: it
-  contradicted the index, and was only there while subscriptions was outside v1. The empty
+  contradicted the table descriptions, and was only there while subscriptions was outside v1. The empty
   notes list stays for traps found in testing.
 - **No fixed suggestion after a refusal.** The refusal reason may say what we have
   instead, as test question 5 expects ("signups by region or signup device").
-- **The `_latest` views count as their tables.** A table name from the LLM may also be
-  the `_latest` view the index tells it to read (`ml.churn_snapshot_latest`,
-  `ml.trial_snapshot_latest`), so a question we can answer isn't lost to a name check.
 
 ### Engine
 
 - **In:** PandasAI 3.0.0 with gpt-4.1-mini (the model the course uses) on the tables
   Triage named, joins included: the agent gets one dataframe per table, and the join keys
-  come from the index's `joins` list. A fresh agent per question. It gets the rewritten
+  go in the table files, from ai-analyst-start's index `joins` list. A fresh agent per question. It gets the rewritten
   question, Triage's assumptions and the analysis date, and returns the lane result (🔍).
-- **Schema files for every table.** One hand-written PandasAI schema file per table, as
-  for payments and users today: columns, ID and date columns, measures and notes, from the
+- **A table file for every v1 table.** One hand-written file per table, shared with Triage:
+  a PandasAI schema with columns, ID and date columns, measures, rules and notes, from the
   Beam table files. Their rules match the guardrail below (no "no joins, no WITH" left in
   them). Q3 and Q4 are only as good as these files.
 - **Brakes kept:**
@@ -289,6 +288,5 @@ before acceptance, if the user decides to.
 
 ## Gaps between this spec and the build
 
-- Only payments and users are in the bot, one table per question, with no joins.
-- docs/DECISIONS.md still describes the v1 build as it is (`V1_VIEWS`, two tables are "not
-  in the bot yet", no joins). Each entry is updated in the PR that changes that code.
+- One table per question, with no joins.
+- docs/DECISIONS.md still describes the v1 build as it is (no joins). Each entry is updated in the PR that changes that code.

@@ -4,6 +4,7 @@ One graph run per Slack mention. There is no checkpointer: the Slack thread is
 the only memory, so a reply in the thread is a new run.
 """
 
+import re
 import uuid
 from typing import Callable, TypedDict
 
@@ -30,6 +31,8 @@ class TriageDecision(TypedDict):
     is the question restated (given to the Engine, only shown for verified),
     empty for a refusal. ``reason`` is why it was refused, and may be empty.
     ``metric`` is the checked metric ID for verified, empty otherwise.
+    ``llm_tables`` are the table names the LLM gave, before any check; the
+    log shows them for a refusal, so it can be explained.
     """
 
     route: str
@@ -38,6 +41,7 @@ class TriageDecision(TypedDict):
     assumptions: list[str]
     reason: str
     metric: str
+    llm_tables: list[str]
 
 
 class EngineResult(TypedDict):
@@ -133,6 +137,33 @@ def lane_update(state: BotState, outcome: EngineResult) -> dict:
     }
 
 
+# A table name as the LLM should write it: schema.table, nothing else.
+TABLE_NAME = re.compile(r"[a-z_]+\.[a-z_]+")
+
+
+def loggable_tables(names: list) -> str:
+    """Join the LLM's table names for the log, without its free text.
+
+    The LLM may put anything in its table list, part of the question
+    included. Only names shaped like ``schema.table`` are logged; anything
+    else becomes ``?``, so no personal data or line breaks reach the log.
+
+    Parameters
+    ----------
+    names : list
+        The table names as the LLM gave them.
+
+    Returns
+    -------
+    str
+        The names joined with commas, or ``-`` for none.
+    """
+    shown = [
+        name if TABLE_NAME.fullmatch(str(name)) else "?" for name in names
+    ]
+    return ",".join(shown) or "-"
+
+
 def make_graph(
     triage_fn: TriageFn,
     engine_fn: EngineFn,
@@ -196,8 +227,14 @@ def make_graph(
             assumptions = list(decision["assumptions"])
             reason = str(decision["reason"])
             metric = str(decision["metric"])
+            # Only for the log; a decision without it still works.
+            llm_tables = list(decision.get("llm_tables", []))
         except Exception as error:  # Any failure becomes "couldn't answer".
-            log_step(question_id, "triage", "error", error=type(error).__name__)
+            details = {"error": type(error).__name__}
+            # A table name outside the v1 tables: the error carries the names.
+            if getattr(error, "tables", None):
+                details["llm_tables"] = loggable_tables(list(error.tables))
+            log_step(question_id, "triage", "error", **details)
             return {"route": "error", "reply": format_couldnt_answer(question_id)}
         if (
             route not in TRIAGE_ROUTES
@@ -206,13 +243,11 @@ def make_graph(
         ):
             log_step(question_id, "triage", "error", error="invalid_decision")
             return {"route": "error", "reply": format_couldnt_answer(question_id)}
-        log_step(
-            question_id,
-            "triage",
-            route,
-            tables=",".join(tables) or "-",
-            metric=metric or "-",
-        )
+        details = {"tables": ",".join(tables) or "-", "metric": metric or "-"}
+        if route == "refuse":
+            # The tables the LLM named, so a refusal in code can be explained.
+            details["llm_tables"] = loggable_tables(llm_tables)
+        log_step(question_id, "triage", route, **details)
         if route == "refuse":
             return {"route": route, "tables": [], "reply": format_refusal(reason)}
         return {
