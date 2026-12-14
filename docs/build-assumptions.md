@@ -6,7 +6,7 @@ One line each: assumptions not covered by the prompt or docs.
 - The couldn't-answer reply says "ask the analytics team" (docs/MVP.md) since item 12, in place of the placeholder `#analytics`.
 - Questions over 500 characters are blocked. No limit was given; 500 fits any real question.
 - The question ID is the first 12 hex characters of a UUID4: short enough to quote, unique enough for the log.
-- The Engine returns its result as text (`EngineResult.result`): a number with thousands separators (up to 4 decimals), a string as PandasAI gave it, a table as a code block. A chart is not posted (couldn't answer): v1 replies are text only. Rates come out as PandasAI computed them (0.5332, not 53.32%).
+- Since item 7, the Engine returns its raw result (`EngineResult.result`): a number, a string as PandasAI gave it, or a table; Output turns it into text, a table in a code block. A chart is not posted (couldn't answer): v1 replies are text only. Rates come out as PandasAI computed them (0.5332, not 53.32%).
 - Triage refusals carry an optional `suggestion` (what to offer instead, as in Q5), added after the fixed refusal text.
 - Log lines hold the step, decision and short fields only, not the question text or results; inputs and outputs are still deferred: the real Triage logs only its route and view, and a rejected LLM reply only its error type.
 - The thread to reply in is the message's `thread_ts`, or its `ts` if it starts a new thread.
@@ -51,3 +51,7 @@ One line each: assumptions not covered by the prompt or docs.
 - Item 12: the label is the emoji alone (`"🔍"` or `"✅"`) in the lane result; Output maps it to the label line, and an unknown label gets the 🔍 line.
 - Item 12: the query message is "*Query:*" on its own line, then the query in a code block; it is logged as `kind=query`, and skipped when the answer post failed or the query is empty (the Engine never answers without one).
 - Item 12: "I read this as:" is followed by the rewritten question on the same line, and a blank line separates it from the result, as before "Based on:"; no layout beyond the order was given.
+- Item 7: a number keeps up to 4 decimals (as before), or 3 significant digits when that needs more (0.00004, 0.00123), and zero never shows as `-0`. Only "not rounded to 0" was given.
+- Item 7: in a table, booleans and text show as they are, a date with no time shows without it (2026-08-01), a list in a cell is left as it is, an empty cell (NaN or None) stays blank, and every number gets thousands separators, also a year in a number column (2,026).
+- Item 7: a single number takes its name from the one cell it came from (`revenue_usd: 97,036`): only when exactly one query ran, it returned one cell, and that cell equals the number. Otherwise (a number worked out in Python, several queries) it shows bare. A one-cell table from PandasAI also shows as `name: value`, unless its column has no name (a pandas Series gives `0`).
+- Item 7: a table whose cells are all empty (a SUM over a period with no rows gives NULL) is no answer, like a NaN number: couldn't answer until item 15 adds "No data for that period."

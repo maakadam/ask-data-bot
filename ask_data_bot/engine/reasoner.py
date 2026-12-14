@@ -8,7 +8,6 @@ complete month in the data.
 
 import logging
 import math
-from numbers import Integral
 
 import pandas as pd
 import pandasai as pai
@@ -55,7 +54,8 @@ def setup_pandasai(model: str) -> None:
 class GuardedAgent(Agent):
     """A PandasAI agent that checks every query before it runs.
 
-    ``queries`` holds the queries of the last run, in order. A query that
+    ``queries`` holds the queries of the last run, in order, and
+    ``last_result`` what the last query returned. A query that
     breaks a guardrail raises ``GuardrailError``; PandasAI then retries with
     the error in the prompt, and in the end returns an ``ErrorResponse``.
 
@@ -72,6 +72,7 @@ class GuardedAgent(Agent):
         self.time_columns = {name.lower() for name in dataset["time_columns"]}
         self.id_columns = {name.lower() for name in dataset["id_columns"]}
         self.queries: list[str] = []
+        self.last_result: pd.DataFrame | None = None
 
     def execute_code(self, code: str) -> dict:
         """Check the generated code, then run it, recording only its queries.
@@ -79,6 +80,7 @@ class GuardedAgent(Agent):
         A blocked code raises ``GuardrailError``; PandasAI retries with it.
         """
         self.queries = []
+        self.last_result = None
         check_code(code)
         return super().execute_code(code)
 
@@ -93,6 +95,7 @@ class GuardedAgent(Agent):
         )
         result = super()._execute_sql_query(query)
         self.queries.append(query)
+        self.last_result = result
         return result
 
 
@@ -124,18 +127,10 @@ def dated_question(question: str, assumptions: list[str] | None = None) -> str:
     return "\n".join(lines)
 
 
-def format_number(value) -> str:
-    """Format a number with thousands separators."""
-    if isinstance(value, Integral):
-        return f"{value:,}"
-    value = float(value)
-    if value.is_integer():
-        return f"{int(value):,}"
-    return f"{value:,.4f}".rstrip("0").rstrip(".")
+def raw_result(response):
+    """Take the raw answer out of a PandasAI response.
 
-
-def result_to_text(response) -> str | None:
-    """Turn a PandasAI response into the answer text.
+    Output turns it into text (``output/formatter.py``).
 
     Parameters
     ----------
@@ -144,15 +139,16 @@ def result_to_text(response) -> str | None:
 
     Returns
     -------
-    str or None
-        The text, or ``None`` when there is no answer to post: an error, a
-        chart, a number that isn't finite (NaN from an empty period), an
-        empty table, or a result too long to be an aggregate.
+    int, float, str, pandas.DataFrame or None
+        The number, text or table, or ``None`` when there is no answer to
+        post: an error, a chart, a number that isn't finite (NaN from an
+        empty period), an empty table, or a result too long to be an
+        aggregate.
     """
     if isinstance(response, NumberResponse):
         if not math.isfinite(float(response.value)):
             return None
-        return format_number(response.value)
+        return response.value
     if isinstance(response, StringResponse):
         text = str(response.value)
         if len(text) > MAX_TEXT_LENGTH or len(text.splitlines()) > MAX_RESULT_ROWS:
@@ -170,12 +166,56 @@ def result_to_text(response) -> str | None:
         )
         if not row_numbers:
             table = table.reset_index()
+        # Only to check the length; Output makes the text that is posted.
         text = table.to_string(index=False)
-        # An empty table is no answer (a period with no data), like a NaN.
-        if table.empty or len(table) > MAX_RESULT_ROWS or len(text) > MAX_TEXT_LENGTH:
+        # An empty table is no answer (a period with no data), like a NaN; so
+        # is one whose cells are all empty (a SUM over no rows gives NULL).
+        if table.empty or table.isna().all(axis=None):
             return None
-        return f"```\n{text}\n```"
+        if len(table) > MAX_RESULT_ROWS or len(text) > MAX_TEXT_LENGTH:
+            return None
+        return table
     return None
+
+
+def number_name(value, queries: list[str], last_result) -> str | None:
+    """Return the name a single number keeps, or ``None`` to show it bare.
+
+    The name is the column of the query that gave the number: only when
+    exactly one query ran, it returned one cell, and that cell is the number.
+    A number worked out in Python (a ratio of two queries, a ``len``) would
+    otherwise show under the wrong name.
+
+    Parameters
+    ----------
+    value : number
+        The number PandasAI returned.
+    queries : list of str
+        The queries that ran.
+    last_result : pandas.DataFrame or None
+        What the last query returned.
+
+    Returns
+    -------
+    str or None
+        The column name, or ``None``.
+    """
+    if len(queries) != 1 or last_result is None or last_result.shape != (1, 1):
+        return None
+    try:
+        same = math.isclose(float(last_result.iat[0, 0]), float(value))
+    except (TypeError, ValueError):
+        return None
+    return str(last_result.columns[0]) if same else None
+
+
+def result_as_text(result) -> str:
+    """Return a plain text copy of a raw result, for the checks only."""
+    if result is None:
+        return ""
+    if isinstance(result, pd.DataFrame):
+        return result.to_string(index=False)
+    return str(result)
 
 
 def make_engine(datasets: dict[str, EngineDataset], agent_factory=GuardedAgent):
@@ -209,23 +249,29 @@ def make_engine(datasets: dict[str, EngineDataset], agent_factory=GuardedAgent):
         # A fresh agent per question: no memory between questions or threads.
         agent = agent_factory(dataset)
         response = agent.chat(dated_question(question, assumptions))
-        text = result_to_text(response)
+        result = raw_result(response)
         query = ";\n".join(agent.queries)
+        # A number keeps the name of the one cell it came from, for example
+        # revenue_usd: Output shows a one-cell table as name: value.
+        if result is not None and isinstance(response, NumberResponse):
+            name = number_name(result, agent.queries, agent.last_result)
+            if name:
+                result = pd.DataFrame({name: [result]})
         # No query ran: the number didn't come from the database (the
         # generated code made it up).
         if not agent.queries:
-            text = None
+            result = None
         # A secret in the answer or the query (generated code can put one in
         # a SQL string): post nothing of either.
-        if contains_secret(f"{text or ''}\n{query}"):
-            text, query = None, ""
+        if contains_secret(f"{result_as_text(result)}\n{query}"):
+            result, query = None, ""
         # A blank result is no answer: the reply would show nothing.
-        if text is not None and not text.strip():
-            text = None
+        if result is not None and not result_as_text(result).strip():
+            result = None
         return {
-            "ok": text is not None,
+            "ok": result is not None,
             "label": "🔍",
-            "result": text or "",
+            "result": "" if result is None else result,
             "query": query,
             "tables": list(tables),
             # The analysis date is in the answer's footer, not an assumption.

@@ -5,6 +5,7 @@ Offline: no Slack, LLM or database calls. All IDs and numbers are made up.
 
 import logging
 
+import pandas as pd
 import pytest
 
 from ask_data_bot.graph import answer, make_graph, route_after_intake
@@ -119,6 +120,22 @@ def test_answer_path(caplog):
     steps = [record.getMessage() for record in caplog.records]
     for step in ("intake", "triage", "engine", "output"):
         assert any(f"step={step}" in message for message in steps)
+
+
+def test_answer_path_with_a_raw_table():
+    """A raw table from the lane reaches Output, which formats it."""
+
+    def table_engine(question, tables, assumptions):
+        table = pd.DataFrame({"method": ["card", "paypal"], "revenue_usd": [1234.5, 6]})
+        return {**fake_engine(question, tables, assumptions), "result": table}
+
+    reply = answer(
+        build(engine_fn=table_engine),
+        make_event(f"<@{BOT}> how much revenue by method?"),
+    )
+
+    assert "```\n" in reply
+    assert "1,234.5" in reply
 
 
 def test_no_query_message_without_an_answer():

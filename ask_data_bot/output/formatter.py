@@ -3,6 +3,11 @@
 No LLM writes any of this text, so a number can't change after it was checked.
 """
 
+import math
+from numbers import Integral, Number
+
+import pandas as pd
+
 from ask_data_bot.config import ANALYSIS_DATE
 from ask_data_bot.intake.guardrails import MAX_QUESTION_LENGTH
 
@@ -44,6 +49,85 @@ def escape_slack(text: str) -> str:
         The text with ``&``, ``<`` and ``>`` escaped.
     """
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def format_number(value) -> str:
+    """Format a number with thousands separators.
+
+    Parameters
+    ----------
+    value : numbers.Number
+        An int, float, Decimal or NumPy number.
+
+    Returns
+    -------
+    str
+        Integers as they are; other numbers with up to 4 decimals, or 3
+        significant digits when that needs more, so a small number is never
+        rounded to ``0`` (0.00004 stays ``0.00004``). Zero is ``0``, never
+        ``-0``.
+    """
+    if isinstance(value, bool):
+        return str(value)
+    if isinstance(value, Integral):
+        return f"{value:,}"
+    value = float(value)
+    if not math.isfinite(value):
+        return str(value)
+    if value == 0:
+        return "0"
+    if value.is_integer():
+        return f"{int(value):,}"
+    # Up to 4 decimals. A smaller number keeps its first digit and two more,
+    # so it never rounds to 0: 0.00004 has its first digit at the 5th decimal.
+    decimals = 4
+    if abs(value) < 1:
+        decimals = max(4, 2 - math.floor(math.log10(abs(value))))
+    return f"{value:,.{decimals}f}".rstrip("0").rstrip(".")
+
+
+def format_cell(value):
+    """Format one table cell: numbers as ``format_number``, empty as blank."""
+    # A list or array in a cell is left as it is: pd.isna can't check it.
+    if not pd.api.types.is_scalar(value):
+        return value
+    if pd.isna(value):
+        return ""
+    if isinstance(value, Number):
+        return format_number(value)
+    # A date without a time shows as 2026-08-01, not 2026-08-01 00:00:00.
+    if isinstance(value, pd.Timestamp) and value == value.normalize():
+        return value.date().isoformat()
+    return value
+
+
+def format_result(result) -> str:
+    """Turn a lane's raw result into the text of the answer.
+
+    Parameters
+    ----------
+    result : int, float, str or pandas.DataFrame
+        The raw result from the lane.
+
+    Returns
+    -------
+    str
+        Text as it is; a number with ``format_number``; a table of one cell
+        as ``name: value`` (for example ``revenue_usd: 97,036``); any other
+        table with its numbers formatted, in a code block.
+    """
+    if isinstance(result, pd.DataFrame):
+        if result.shape == (1, 1):
+            name, value = result.columns[0], format_cell(result.iat[0, 0])
+            # An unnamed column (0 from a pandas Series) is no label.
+            if isinstance(name, str) and name.strip():
+                return f"{name}: {value}"
+            return str(value)
+        table = result.map(format_cell)
+        return f"```\n{table.to_string(index=False)}\n```"
+    if isinstance(result, Number):
+        return format_number(result)
+    return str(result)
 
 
 def format_blocked(reason: str) -> str | None:
@@ -98,7 +182,7 @@ def format_refusal(reason: str = "") -> str:
 def format_answer(
     label: str,
     rewritten_question: str,
-    result: str,
+    result,
     tables: list[str],
     assumptions: list[str],
     question_id: str,
@@ -115,8 +199,8 @@ def format_answer(
         ``"🔍"`` or ``"✅"``, set by the lane.
     rewritten_question : str
         The question as Triage restated it.
-    result : str
-        The result from the lane, already as text.
+    result : int, float, str or pandas.DataFrame
+        The raw result from the lane; ``format_result`` turns it into text.
     tables : list of str
         The tables the query used.
     assumptions : list of str
@@ -136,7 +220,7 @@ def format_answer(
         "",
         # Blank lines from the lane would push "Based on:" far down. Leading
         # spaces stay: a table's header line may need them to line up.
-        escape_slack(result.rstrip().lstrip("\n")),
+        escape_slack(format_result(result).rstrip().lstrip("\n")),
         "",
         "*Based on:* " + ", ".join(f"`{escape_slack(name)}`" for name in tables),
     ]
