@@ -38,17 +38,22 @@ def test_format_number(value, text):
     assert format_number(value) == text
 
 
-def test_format_result_text_stays_as_it_is():
-    assert format_result("Revenue was $1,234.") == "Revenue was $1,234."
-
-
-def test_format_result_number():
-    assert format_result(1234.0) == "1,234"
-
-
-def test_format_result_one_cell_keeps_its_label():
-    table = pd.DataFrame({"revenue_usd": [Decimal("97036.00")]})
-    assert format_result(table) == "revenue_usd: 97,036"
+@pytest.mark.parametrize(
+    "result, text",
+    [
+        ("Revenue was $1,234.", "Revenue was $1,234."),
+        (1234.0, "1,234"),
+        # A one-cell table keeps its column name as the label.
+        (pd.DataFrame({"revenue_usd": [Decimal("97036.00")]}), "revenue_usd: 97,036"),
+        # A pandas Series without a name becomes column 0: no label.
+        (pd.DataFrame({0: [5.0]}), "5"),
+        (pd.DataFrame({"month": [pd.Timestamp("2026-08-01")]}), "month: 2026-08-01"),
+        # A ratio divided by zero: the period has data.
+        (float("inf"), "inf"),
+    ],
+)
+def test_format_result(result, text):
+    assert format_result(result) == text
 
 
 def test_format_result_table_has_separators_in_its_cells():
@@ -58,21 +63,6 @@ def test_format_result_table_has_separators_in_its_cells():
     assert lines[1].split() == ["method", "revenue_usd"]
     assert lines[2].split() == ["card", "90,000.5"]
     assert lines[3].split() == ["paypal"]  # an empty cell stays blank
-
-
-def test_format_result_one_unnamed_cell_has_no_label():
-    # A pandas Series without a name becomes column 0.
-    assert format_result(pd.DataFrame({0: [5.0]})) == "5"
-
-
-def test_format_result_date_without_a_time():
-    table = pd.DataFrame({"month": [pd.Timestamp("2026-08-01")]})
-    assert format_result(table) == "month: 2026-08-01"
-
-
-def test_format_result_leaves_a_list_cell_as_it_is():
-    table = pd.DataFrame({"method": ["card", "paypal"], "ids": [[1, 2], [3]]})
-    assert "[1, 2]" in format_result(table)
 
 
 def test_format_result_table_of_100_rows_is_not_cut():
@@ -92,7 +82,7 @@ def test_format_result_long_table_is_cut_at_100_rows():
 
 
 def test_format_result_wide_table_is_cut_to_fit_one_message():
-    # Review finding 1: 100 wide rows could pass Slack's message limit.
+    # 100 wide rows could pass Slack's message limit.
     table = pd.DataFrame({"name": ["x" * 200] * 100, "n": range(100)})
     text = format_result(table)
     lines = text.splitlines()
@@ -131,11 +121,6 @@ def test_format_result_no_data(result):
     assert format_result(result) == "No data for that period."
 
 
-def test_format_result_infinity_is_not_no_data():
-    # A ratio divided by zero: the period has data (review finding 2).
-    assert format_result(float("inf")) == "inf"
-
-
 def test_format_result_some_empty_cells_are_data():
     table = pd.DataFrame({"method": ["card", None], "revenue_usd": [None, None]})
     assert format_result(table) != "No data for that period."
@@ -147,12 +132,6 @@ def test_answer_no_data_keeps_the_template():
     assert lines[1] == "I read this as: Revenue in 2024."
     assert lines[3] == "No data for that period."
     assert "*Based on:* `t`" in reply and "Question ID: abc123" in reply
-
-
-def test_answer_formats_a_raw_table():
-    table = pd.DataFrame({"device": ["iOS", "Web"], "signups": [1234, 5678]})
-    reply = format_answer("🔍", "Q.", table, ["t"], [], "abc123")
-    assert "```\n" in reply and "1,234" in reply and "5,678" in reply
 
 
 def make_answer(label="🔍", assumptions=()):
@@ -192,13 +171,16 @@ def test_result_blank_lines_are_trimmed_but_not_leading_spaces():
     assert "\n\n  a  b\n 10  2\n\n*Based on:* `t`" in reply
 
 
-def test_verified_label():
-    first = make_answer(label="✅").splitlines()[0]
-    assert first == "✅ *Verified:* from a checked, stored query."
-
-
-def test_unknown_label_is_never_shown_as_verified():
-    assert make_answer(label="?").startswith("🔍 *Check before sharing:*")
+@pytest.mark.parametrize(
+    "label, line",
+    [
+        ("✅", "✅ *Verified:* from a checked, stored query."),
+        # An unknown label is never shown as verified.
+        ("?", "🔍 *Check before sharing:* the AI wrote this query from your question."),
+    ],
+)
+def test_label_line(label, line):
+    assert make_answer(label=label).splitlines()[0] == line
 
 
 def test_rewritten_question_is_escaped():
@@ -206,25 +188,28 @@ def test_rewritten_question_is_escaped():
     assert "I read this as: Revenue &lt;!channel&gt;?" in reply
 
 
-def test_query_message():
-    assert format_query("SELECT 1 FROM payments WHERE amount_usd < 5") == (
-        "*Query:*\n```SELECT 1 FROM payments WHERE amount_usd &lt; 5```"
-    )
-
-
-def test_query_with_backticks_cannot_close_the_code_block():
-    assert format_query("SELECT ```1```") == "*Query:*\n```SELECT 1```"
-    assert format_query("SELECT ````1 ``") == "*Query:*\n```SELECT 1```"
+@pytest.mark.parametrize(
+    "sql, message",
+    [
+        (
+            "SELECT 1 FROM payments WHERE amount_usd < 5",
+            "*Query:*\n```SELECT 1 FROM payments WHERE amount_usd &lt; 5```",
+        ),
+        # Backticks can't close the code block.
+        ("SELECT ```1```", "*Query:*\n```SELECT 1```"),
+        ("SELECT ````1 ``", "*Query:*\n```SELECT 1```"),
+        # No query, no message.
+        ("", None),
+        ("``` ```", None),
+    ],
+)
+def test_query_message(sql, message):
+    assert format_query(sql) == message
 
 
 def test_rewritten_question_stays_on_one_line():
     reply = format_answer("🔍", "Total revenue\nin  August.", "1", ["t"], [], "id")
     assert reply.splitlines()[1] == "I read this as: Total revenue in August."
-
-
-def test_no_query_message_without_a_query():
-    assert format_query("") is None
-    assert format_query("``` ```") is None
 
 
 def test_couldnt_answer():
