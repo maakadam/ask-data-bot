@@ -3,8 +3,8 @@
 # c2e71f5).
 # summary is for Triage: the table's description in index.yaml (commit
 # 2aee4fe), trimmed of anything this table can't answer alone.
-# Left out: the join and the golden query (its weekly split is one
-# DATE_TRUNC away).
+# Left out: the golden query (its weekly split is one DATE_TRUNC away).
+# joins: from index.yaml's joins list (commit 2aee4fe), the ones from this table.
 
 table: public.trials
 summary: >-
@@ -29,10 +29,15 @@ measures:
 rules: |
   Rules:
   - A period includes its start and excludes its end: started_at >= start AND started_at < end.
-  - Query only this table, and return only aggregates, never single rows. In the output, IDs may only be counted. WITH and window functions are fine.
+  - Join another table only on the joins given with the question. Return only aggregates, never single rows. In the output, IDs may only be counted. WITH and window functions are fine.
   - Never group by started_at, ends_at or outcome_at itself: group by DATE_TRUNC('day', 'week' or 'month', started_at) or started_at::date.
   Notes:
   - Cancels fall only on trial days 5 to 14 (day 1 is the start day); every conversion falls on the ends_at day.
+
+joins:
+  - column: user_id
+    to: public.users.user_id
+    kind: one_to_one
 
 source:
   type: postgres

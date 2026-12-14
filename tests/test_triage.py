@@ -156,6 +156,30 @@ def test_measure_and_column_names_are_unique_in_each_table():
         assert len(set(columns)) == len(columns), table["table"]
 
 
+def test_joins_are_the_index_joins_between_v1_tables():
+    # Item 17: ai-analyst-start's index joins between public tables, each
+    # once, in the file of the table it starts from.
+    found = set()
+    columns = {
+        table["table"]: {column["name"] for column in table["columns"]}
+        for table in load_tables()
+    }
+    for table in load_tables():
+        for join in table.get("joins", []):
+            to_table, to_column = join["to"].rsplit(".", 1)
+            assert join["column"] in columns[table["table"]], join
+            assert to_column in columns[to_table], join
+            assert join["kind"] in ("many_to_one", "one_to_one"), join
+            found.add((f"{table['table']}.{join['column']}", join["to"], join["kind"]))
+    assert found == {
+        ("public.payments.subscription_id", "public.subscriptions.subscription_id",
+         "many_to_one"),
+        ("public.sessions.user_id", "public.users.user_id", "many_to_one"),
+        ("public.subscriptions.user_id", "public.users.user_id", "one_to_one"),
+        ("public.trials.user_id", "public.users.user_id", "one_to_one"),
+    }
+
+
 def test_load_tables_reads_every_file_in_name_order(tmp_path):
     (tmp_path / "b.yaml").write_text("table: public.b\n", encoding="utf-8")
     (tmp_path / "a.yaml").write_text("table: public.a\n", encoding="utf-8")

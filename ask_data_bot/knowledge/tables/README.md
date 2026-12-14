@@ -14,6 +14,12 @@ with our own keys, which PandasAI ignores:
   see them.
 - `rules`: the query rules and notes for the Engine, as text.
 - `role: id` on a column: an ID, which a query may only count.
+- `joins` (optional): the joins from this table, each a `column` of this table,
+  the column it joins `to` (`schema.table.column`) and its `kind`
+  (`many_to_one` or `one_to_one`). Each join is written once, in the file of
+  the table it starts from, as in ai-analyst-start's index `joins` list.
+  Triage shows them under the table; the Engine gives the ones between the
+  tables of a question with the question.
 
 Triage shows each table's `table`, `summary`, measures and columns. The
 Engine builds the description PandasAI shows its LLM from `description`, a

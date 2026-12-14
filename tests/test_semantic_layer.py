@@ -45,7 +45,7 @@ def test_load_datasets_builds_one_dataset_per_v1_table():
     assert datasets["public.users"]["time_columns"] == {"signup_date"}
 
 
-def test_schema_has_columns_measures_and_no_joins():
+def test_schema_has_columns_and_measures():
     schema = load_datasets(FAKE_CONNECTION)["public.payments"]["df"].schema
 
     assert schema.name == "payments"
@@ -63,8 +63,10 @@ def test_schema_has_columns_measures_and_no_joins():
     assert "paying_subscriptions = COUNT(DISTINCT subscription_id)" in (
         schema.description
     )
-    # Nothing v1 can't run: no joins, no renewal measures (they need another table).
-    assert "JOIN" not in schema.description
+    # The join keys go with the question (item 17), only for the tables in
+    # it, so the description names no other table's column. The renewal
+    # measures are still left out.
+    assert "subscriptions.subscription_id" not in schema.description
     assert "renewal" not in schema.description
 
 

@@ -4,7 +4,8 @@
 # summary is for Triage: the table's description in index.yaml (commit
 # 2aee4fe), trimmed of anything this table can't answer alone.
 # Left out: the renewal and churn measures (they need public.subscriptions),
-# the derived dimensions, the joins and the golden queries.
+# the derived dimensions and the golden queries.
+# joins: from index.yaml's joins list (commit 2aee4fe), the ones from this table.
 
 table: public.payments
 summary: >-
@@ -26,11 +27,16 @@ measures:
 rules: |
   Rules:
   - A period includes its start and excludes its end: payment_date >= start AND payment_date < end.
-  - Query only this table, and return only aggregates, never single rows. In the output, IDs may only be counted. WITH and window functions are fine.
+  - Join another table only on the joins given with the question. Return only aggregates, never single rows. In the output, IDs may only be counted. WITH and window functions are fine.
   - Never group by payment_date itself: group by DATE_TRUNC('day' or 'month', payment_date), payment_date::date or EXTRACT(MONTH FROM payment_date).
   Notes:
   - Monthly revenue jumps in March 2026 because of the price rise from $10 to $12, not because of more subscribers.
   - Annual plans are charged $100 up front, so annual revenue arrives in lumps rather than spread over the year.
+
+joins:
+  - column: subscription_id
+    to: public.subscriptions.subscription_id
+    kind: many_to_one
 
 source:
   type: postgres
