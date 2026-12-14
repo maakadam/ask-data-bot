@@ -39,6 +39,11 @@ def test_answer_without_assumptions_has_no_assumptions_line():
     assert reply.splitlines()[-1] == "_Data up to 2026-09-24 · Question ID: abc123_"
 
 
+def test_result_blank_lines_are_trimmed_but_not_leading_spaces():
+    reply = format_answer("🔍", "Q.", "\n  a  b\n 10  2\n\n\n\n", ["t"], [], "abc123")
+    assert "\n\n  a  b\n 10  2\n\n*Based on:* `t`" in reply
+
+
 def test_verified_label():
     first = make_answer(label="✅").splitlines()[0]
     assert first == "✅ *Verified:* from a checked, stored query."

@@ -133,7 +133,9 @@ def format_answer(
         LABEL_LINES.get(label, LABEL_LINES["🔍"]),
         f"I read this as: {escape_slack(rewritten_question)}",
         "",
-        escape_slack(result),
+        # Blank lines from the lane would push "Based on:" far down. Leading
+        # spaces stay: a table's header line may need them to line up.
+        escape_slack(result.rstrip().lstrip("\n")),
         "",
         "*Based on:* " + ", ".join(f"`{escape_slack(name)}`" for name in tables),
     ]
