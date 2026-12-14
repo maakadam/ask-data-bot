@@ -27,6 +27,9 @@ TRIAGE_MODEL = "gpt-4.1-mini"
 # The OpenAI model PandasAI uses to write the query, through LiteLLM.
 ENGINE_MODEL = "gpt-4.1-mini"
 
+# The schemas of the index tables, for the bare table names in the schema files.
+SEARCH_PATH = "public,marts,ml"
+
 
 def read_connection() -> dict:
     """Read the read-only database role from env vars.
@@ -60,6 +63,10 @@ def main() -> None:
     triage_fn = make_router(llm)
 
     setup_pandasai(ENGINE_MODEL)
+    # PandasAI 3.0.0 quotes a schema-qualified name as one identifier, so the
+    # schema files use bare names. The role's search_path finds only public;
+    # libpq reads this for every connection, so marts and ml are found too.
+    os.environ["PGOPTIONS"] = f"-c search_path={SEARCH_PATH}"
     datasets = load_datasets(read_connection())
     engine_fn = make_engine(datasets)
 
