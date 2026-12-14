@@ -54,9 +54,6 @@ class EngineResult(TypedDict):
     assumptions: list[str]
 
 
-# The routes Triage may return. Anything else is treated as a Triage error.
-TRIAGE_ROUTES = ("exploratory", "verified", "refuse")
-
 TriageFn = Callable[[str], TriageDecision]
 # Takes the rewritten question, the tables and Triage's assumptions.
 EngineFn = Callable[[str, list[str], list[str]], EngineResult]
@@ -179,7 +176,8 @@ def make_graph(
     def triage_node(state: BotState) -> dict:
         """Decide whether to answer and from which tables; a failure ends the run.
 
-        A failed call or an unusable decision gets the couldn't-answer reply.
+        A failed call gets the couldn't-answer reply. ``check_route`` has
+        already checked the decision.
         """
         question_id = state["question_id"]
         try:
@@ -198,13 +196,6 @@ def make_graph(
             if getattr(error, "tables", None):
                 details["llm_tables"] = loggable_tables(list(error.tables))
             log_step(question_id, "triage", "error", **details)
-            return {"route": "error", "reply": format_couldnt_answer(question_id)}
-        if (
-            route not in TRIAGE_ROUTES
-            or (route != "refuse" and not (tables and rewritten))
-            or (route == "verified" and not metric)
-        ):
-            log_step(question_id, "triage", "error", error="invalid_decision")
             return {"route": "error", "reply": format_couldnt_answer(question_id)}
         details = {"tables": ",".join(tables) or "-", "metric": metric or "-"}
         if route == "refuse":

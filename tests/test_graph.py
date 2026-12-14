@@ -6,7 +6,6 @@ Offline: no Slack, LLM or database calls. All IDs and numbers are made up.
 import logging
 
 import pandas as pd
-import pytest
 
 from ask_data_bot.graph import answer, make_graph, route_after_intake
 from ask_data_bot.intake.guardrails import check_access_and_length
@@ -257,21 +256,6 @@ def test_metrics_error_becomes_couldnt_answer(caplog):
     assert any("step=metrics decision=error" in r.getMessage() for r in caplog.records)
 
 
-def test_verified_without_a_metric_becomes_couldnt_answer():
-    """A verified route with no metric ID never reaches Metrics."""
-    calls = []
-
-    def metrics(metric_id):
-        calls.append(metric_id)
-        return fake_metrics(metric_id)
-
-    decision = {**fake_triage("users"), "metric": ""}
-    graph = make_graph(make_triage(decision), fake_engine, metrics, {CHANNEL})
-    reply = answer(graph, make_event(f"<@{BOT}> how many users?"))
-    assert reply.startswith("I couldn't answer this.")
-    assert calls == []
-
-
 def test_answer_path_with_a_raw_table():
     """A raw table from the lane reaches Output, which formats it."""
 
@@ -443,33 +427,6 @@ def test_triage_error_becomes_couldnt_answer(caplog):
         reply = answer(graph, make_event(f"<@{BOT}> how much revenue last month?"))
     assert reply.startswith("I couldn't answer this.")
     assert any("step=triage decision=error" in r.getMessage() for r in caplog.records)
-
-
-def test_unknown_triage_route_becomes_couldnt_answer():
-    """A route v1 doesn't know, like clarify, doesn't crash the run."""
-    decision = {**refusal(), "route": "clarify"}
-    graph = make_graph(make_triage(decision), fake_engine, fake_metrics, {CHANNEL})
-    reply = answer(graph, make_event(f"<@{BOT}> how did it go?"))
-    assert reply.startswith("I couldn't answer this.")
-
-
-@pytest.mark.parametrize(
-    "missing",
-    [{"tables": []}, {"rewritten_question": ""}],
-)
-def test_answer_without_tables_or_question_becomes_couldnt_answer(missing):
-    """An answer with no tables or no rewritten question never reaches the Engine."""
-    decision = {**fake_triage("revenue"), **missing}
-    calls = []
-
-    def engine(question, tables, assumptions):
-        calls.append(tables)
-        return fake_engine(question, tables, assumptions)
-
-    graph = make_graph(make_triage(decision), engine, fake_metrics, {CHANNEL})
-    reply = answer(graph, make_event(f"<@{BOT}> how much revenue?"))
-    assert reply.startswith("I couldn't answer this.")
-    assert calls == []
 
 
 def test_bad_engine_result_becomes_couldnt_answer():
