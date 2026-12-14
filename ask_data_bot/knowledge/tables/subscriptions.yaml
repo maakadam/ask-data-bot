@@ -21,13 +21,13 @@ description: >-
 measures:
   - name: paid_subscriptions_at_period_start
     definition: >-
-      COUNT(subscription_id) with plan IN ('monthly', 'annual') AND start_date < period start AND (end_date IS NULL OR end_date >= period start). The denominator of every churn rate.
+      COUNT(subscription_id) on the paid plans asked about (monthly, annual or both; never free) with start_date < period start AND (end_date IS NULL OR end_date >= period start).
   - name: churned_subscriptions
     definition: >-
       COUNT(subscription_id) of those paid subscriptions whose end_date falls in the period, up to the analysis date (end_date < DATE '2026-09-25'). Later end dates are scheduled cancellations, still active.
   - name: churn_rate
     definition: >-
-      churned_subscriptions / paid_subscriptions_at_period_start. Use it for annual plans; monthly churn is read from missed renewals in public.payments, which this table can't do on its own.
+      churned_subscriptions / paid_subscriptions_at_period_start, both counted on the same plans. Use it for annual plans; monthly churn is read from missed renewals in public.payments, which this table can't do on its own.
   - name: active_subscriptions
     definition: >-
       COUNT(subscription_id) with start_date < the day after AND (end_date IS NULL OR end_date >= the day after): the subscriptions active at the end of that day. start_date and end_date have a time of day, so compare with the next day, not the day itself.

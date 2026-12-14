@@ -33,6 +33,7 @@ One line each: assumptions not covered by the prompt or docs. Decisions with the
 - Each `summary` is the table's `index.yaml` description, trimmed only of what one table can't give; the rest is word for word, users' "break any metric down by region" included.
 - Three description sentences became named measures (`churn_rate`, `active_subscriptions`, `trial_conversion_rate`), so Triage sees them; the names are ours. `active_subscriptions` counts `subscription_id` and compares with the day after, since `start_date` has a time of day.
 - Left out: subscriptions' `tenure_band` (its period start is filled in per query) and the note on 235 paid subscriptions with no payments (a count on payments alone never includes them).
+- Churn's denominator counts the paid plans the question asks about, not always monthly and annual, so an annual churn rate compares annual with annual (issue #33: an annual-only numerator over all paid plans gave ~1/10 of the rate). The LLM is trusted to read "the plans asked about".
 - Each join is written in the file of its `from` table, with the index's kind (`many_to_one`, `one_to_one`).
 - The users' Engine description says it breaks any metric down by region or signup device through the joins.
 
