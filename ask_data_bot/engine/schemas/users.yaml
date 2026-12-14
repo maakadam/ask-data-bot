@@ -15,8 +15,8 @@ description: |
   - signups = COUNT(user_id) of the accounts created in the period.
   Rules:
   - A period includes its start and excludes its end: signup_date >= start AND signup_date < end.
-  - Query only this table, and return only aggregates: no joins, no WITH, no window functions, no single rows. IDs may only be counted.
-  - Use signup_date by day or coarser, straight in the function: DATE_TRUNC('day' or 'month', signup_date), signup_date::date, EXTRACT(MONTH FROM signup_date), MIN or MAX. TO_CHAR and DATE() are blocked.
+  - Query only this table, and return only aggregates, never single rows. In the output, IDs may only be counted. WITH and window functions are fine.
+  - Never group by signup_date itself: group by DATE_TRUNC('day' or 'month', signup_date), signup_date::date or EXTRACT(MONTH FROM signup_date).
   Notes:
   - September 2025 has a one-off signup spike, and signups rise from August 2026 when trials launched.
 
