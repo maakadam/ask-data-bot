@@ -38,6 +38,18 @@ USERS_VIEW = (USERS, {"user_id"}, {"signup_date"})
         "SELECT TO_CHAR(payment_date, 'YYYY-MM') AS m, SUM(amount_usd) "
         "FROM payments GROUP BY 1",
         "SELECT MIN(payment_date), MAX(payment_date) FROM payments",
+        # The final SELECT reads only parts that aggregate (review finding 1).
+        "WITH r AS (SELECT method, SUM(amount_usd) AS rev FROM payments "
+        "GROUP BY method) SELECT method, rev / SUM(rev) OVER () AS share FROM r",
+        "WITH m AS (SELECT DATE_TRUNC('month', payment_date) AS month, "
+        "SUM(amount_usd) AS rev FROM payments GROUP BY 1) "
+        "SELECT month, rev - LAG(rev) OVER (ORDER BY month) FROM m",
+        "SELECT method, rev FROM (SELECT method, SUM(amount_usd) AS rev "
+        "FROM payments GROUP BY method) t",
+        # ROLLUP and GROUPING SETS (review finding 2).
+        "SELECT method, SUM(amount_usd) FROM payments GROUP BY ROLLUP (method)",
+        "SELECT method, SUM(amount_usd) FROM payments GROUP BY GROUPING SETS "
+        "((method), ())",
     ],
 )
 def test_check_sql_allows_aggregate_queries(sql):
@@ -54,6 +66,10 @@ def test_check_sql_allows_aggregate_queries(sql):
         "SELECT EXTRACT(DOW FROM signup_date) AS dow, COUNT(*) FROM users GROUP BY dow",
         # An alias in another case is the same name in Postgres.
         "SELECT country AS Region, COUNT(*) FROM users GROUP BY region",
+        # A function in FROM (review finding 6).
+        "SELECT d.day, COUNT(u.user_id) FROM generate_series(DATE '2026-07-01', "
+        "DATE '2026-07-31', INTERVAL '1 day') AS d(day) LEFT JOIN users u "
+        "ON u.signup_date::date = d.day GROUP BY d.day",
     ],
 )
 def test_check_sql_allows_timestamps_truncated_in_group_by(sql):
@@ -70,6 +86,7 @@ def test_check_sql_allows_timestamps_truncated_in_group_by(sql):
         # Postgres reads a plain name in GROUP BY as the table column first.
         "SELECT DATE_TRUNC('month', signup_date) AS signup_date, COUNT(*) "
         "FROM users GROUP BY signup_date",
+        "SELECT COUNT(*) FROM users GROUP BY ROLLUP (signup_date)",
     ],
 )
 def test_check_sql_blocks_group_by_on_a_raw_timestamp(sql):
@@ -99,6 +116,16 @@ def test_check_sql_blocks_group_by_on_a_raw_timestamp(sql):
         ("SELECT p.*, COUNT(*) OVER () FROM payments p", "select \\*"),
         # A window alone gives a value per row, not an aggregate.
         ("SELECT amount_usd * COUNT(*) OVER () FROM payments", "Only aggregates"),
+        (
+            "SELECT COUNT(*) FILTER (WHERE method = 'card') OVER () FROM payments",
+            "Only aggregates",
+        ),
+        # A WITH part that doesn't aggregate.
+        (
+            "WITH t AS (SELECT method, amount_usd FROM payments) "
+            "SELECT method, amount_usd FROM t",
+            "Only aggregates",
+        ),
         (
             "SELECT subscription_id, SUM(amount_usd) FROM payments "
             "GROUP BY subscription_id",

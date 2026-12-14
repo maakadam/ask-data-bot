@@ -59,14 +59,76 @@ def is_group_key(projection: exp.Expression, position: int, keys: list) -> bool:
 def has_aggregate(projection: exp.Expression) -> bool:
     """Say whether a selected column holds an aggregate.
 
-    An aggregate that is only the function of a window doesn't count:
-    ``COUNT(*) OVER ()`` gives a value on every row. After a GROUP BY,
-    ``SUM(SUM(amount_usd)) OVER ()`` still counts, through the inner SUM.
+    An aggregate that is only the function of a window doesn't count, with
+    or without FILTER: ``COUNT(*) OVER ()`` gives a value on every row. After
+    a GROUP BY, ``SUM(SUM(amount_usd)) OVER ()`` still counts, through the
+    inner SUM. An aggregate in a subquery counts too, as docs/MVP.md drops
+    that rule: ``(SELECT SUM(amount_usd) FROM payments)`` is a column.
     """
-    return any(
-        not isinstance(function.parent, exp.Window)
-        for function in projection.find_all(exp.AggFunc)
+    for function in projection.find_all(exp.AggFunc):
+        parent = function.parent
+        if isinstance(parent, exp.Filter):
+            parent = parent.parent
+        if not isinstance(parent, exp.Window):
+            return True
+    return False
+
+
+def group_keys(select: exp.Select) -> list:
+    """Return a SELECT's GROUP BY items, also those in ROLLUP, CUBE and GROUPING SETS."""
+    group = select.args.get("group")
+    if not group:
+        return []
+    keys = list(group.expressions)
+    for kind in ("rollup", "cube", "grouping_sets"):
+        for node in group.args.get(kind) or []:
+            for item in node.expressions:
+                keys.extend(item.expressions if isinstance(item, exp.Tuple) else [item])
+    return keys
+
+
+def aggregates_itself(select: exp.Select) -> bool:
+    """Say whether a SELECT groups, or selects an aggregate."""
+    return bool(select.args.get("group")) or any(
+        has_aggregate(projection) for projection in select.expressions
     )
+
+
+def reads_only_aggregates(select: exp.Select, ctes: dict, seen: tuple = ()) -> bool:
+    """Say whether everything a SELECT reads from is already aggregated.
+
+    True when each part in its FROM and JOINs is a subquery or one of the
+    query's WITH parts that aggregates itself, or in turn reads only such
+    parts. A real table, or a function such as ``generate_series``, is not.
+
+    Parameters
+    ----------
+    select : sqlglot.exp.Select
+        The SELECT to look at.
+    ctes : dict of str to sqlglot.exp.Expression
+        The query's WITH parts, by name in lower case.
+    seen : tuple of str
+        The WITH parts already followed, so a loop ends.
+    """
+    sources = [select.args["from"].this] if select.args.get("from") else []
+    sources += [join.this for join in select.args.get("joins") or []]
+    if not sources:
+        return False
+    for source in sources:
+        name = source.name.lower() if isinstance(source, exp.Table) else ""
+        if isinstance(source, exp.Subquery):
+            inner = source.this
+        elif name in ctes and not source.db and name not in seen:
+            inner, seen = ctes[name], seen + (name,)
+        else:
+            return False
+        if not isinstance(inner, exp.Select):
+            return False
+        if not aggregates_itself(inner) and not reads_only_aggregates(
+            inner, ctes, seen
+        ):
+            return False
+    return True
 
 
 def grouped_expressions(key: exp.Expression, query: exp.Select) -> list:
@@ -130,8 +192,12 @@ def check_sql(
             "the question."
         )
 
-    allowed = table_names | {cte.alias.lower() for cte in query.find_all(exp.CTE)}
+    ctes = {cte.alias.lower(): cte.this for cte in query.find_all(exp.CTE)}
+    allowed = table_names | set(ctes)
     for table in query.find_all(exp.Table):
+        # A function in FROM, such as generate_series, has no table name.
+        if not table.name:
+            continue
         name = table_name(table)
         if name not in allowed:
             raise GuardrailError(
@@ -139,18 +205,26 @@ def check_sql(
                 f"queried, not {name}."
             )
 
-    # The rest is about what the query returns: the outer SELECT only.
-    keys = query.args["group"].expressions if query.args.get("group") else []
+    # The rest is about what the query returns: the outer SELECT. Either it
+    # aggregates, and then every column is an aggregate or a GROUP BY key, or
+    # it reads only WITH parts or subqueries that aggregate.
+    keys = group_keys(query)
+    check_columns = aggregates_itself(query) or not reads_only_aggregates(
+        query, ctes
+    )
     for position, projection in enumerate(query.expressions, start=1):
         for star in projection.find_all(exp.Star):
             if not star.find_ancestor(exp.Count):
                 raise GuardrailError("Don't select *: name the columns to aggregate.")
-        if not has_aggregate(projection) and not is_group_key(
-            projection, position, keys
+        if (
+            check_columns
+            and not has_aggregate(projection)
+            and not is_group_key(projection, position, keys)
         ):
             raise GuardrailError(
                 "Only aggregates may be returned: every selected column must be "
-                "an aggregate or a GROUP BY key."
+                "an aggregate or a GROUP BY key, or come from a WITH part or "
+                "subquery that aggregates."
             )
         for column in projection.find_all(exp.Column):
             if column.name.lower() in id_columns and not column.find_ancestor(

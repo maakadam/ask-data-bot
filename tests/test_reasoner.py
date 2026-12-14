@@ -15,6 +15,7 @@ from pandasai.core.response import (
     NumberResponse,
     StringResponse,
 )
+from pandasai.exceptions import CodeExecutionError
 
 from ask_data_bot.engine.guardrails import GuardrailError
 from ask_data_bot.engine.reasoner import (
@@ -156,15 +157,22 @@ def test_guarded_agent_runs_the_code(local_agent):
 def test_guarded_agent_keeps_only_the_last_runs_queries(local_agent):
     # A retry runs the code again: the failed run's queries don't count.
     agent, name = local_agent
-    code = (
-        f"df = execute_sql_query('SELECT COUNT(*) AS n FROM {name}')\n"
+    good = f"SELECT COUNT(*) AS n FROM {name}"
+    failing = (
+        f"execute_sql_query({good!r})\n"
+        f"execute_sql_query('SELECT payment_id FROM {name}')"
+    )
+    retry = (
+        f"df = execute_sql_query({good!r})\n"
         "result = {'type': 'number', 'value': int(df['n'].iloc[0])}"
     )
 
-    agent.execute_code(code)
-    agent.execute_code(code)
+    # PandasAI wraps the GuardrailError of the second query.
+    with pytest.raises(CodeExecutionError):
+        agent.execute_code(failing)
+    agent.execute_code(retry)
 
-    assert len(agent.queries) == 1
+    assert agent.queries == [good]
 
 
 def test_guarded_agent_blocks_a_query_before_it_runs(local_agent):
