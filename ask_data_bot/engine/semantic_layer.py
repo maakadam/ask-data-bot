@@ -1,10 +1,10 @@
-"""The semantic layer for the Engine: one PandasAI dataset per index table.
+"""The semantic layer for the Engine: one PandasAI dataset per v1 table.
 
-Each table in the knowledge index has a PandasAI v3 schema file in
-``engine/schemas/``, written by hand for v1. The files hold no connection: the
-read-only login is added here, from env vars, and stays in memory.
-``pai.create`` is not used: it would write the schema, password included, to
-disk.
+Each v1 table (``load_index``: the public base tables) has a PandasAI v3
+schema file in ``engine/schemas/``, written by hand for v1. The files hold no
+connection: the read-only login is added here, from env vars, and stays in
+memory. ``pai.create`` is not used: it would write the schema, password
+included, to disk.
 """
 
 from pathlib import Path
@@ -21,12 +21,11 @@ SCHEMA_DIR = Path(__file__).parent / "schemas"
 
 
 class EngineDataset(TypedDict):
-    """One index table, ready for the Engine.
+    """One v1 table, ready for the Engine.
 
     ``df`` is the PandasAI dataframe (or a fake in tests). ``table_names`` are
     the names a query may use for the table: PandasAI's dataset name and the
-    full name of its source (the index name, or for the ml snapshots their
-    ``_latest`` view).
+    full table name.
     ``id_columns`` are the ID columns, which a query may only count in its
     output. ``time_columns`` are the timestamp columns, which a query may not
     group by raw.
@@ -59,7 +58,7 @@ def load_schema_file(view: str) -> dict:
 
 
 def load_datasets(connection: dict) -> dict[str, EngineDataset]:
-    """Build one dataset per index table. Nothing is read from the database yet.
+    """Build one dataset per v1 table. Nothing is read from the database yet.
 
     Parameters
     ----------
@@ -78,10 +77,7 @@ def load_datasets(connection: dict) -> dict[str, EngineDataset]:
         data["source"]["connection"] = connection
         # PandasAI ignores the keys it doesn't know (role).
         schema = SemanticLayerSchema(**data)
-        # The path is only a label here, but PandasAI wants hyphens in it,
-        # not the underscores of user_activity_metrics. Queries use the name.
-        path = f"beam/{schema.name.replace('_', '-')}"
-        df = SQLDatasetLoader(schema, path).load()
+        df = SQLDatasetLoader(schema, f"beam/{schema.name}").load()
         # PandasAI puts the first 5 rows of the view in every prompt. An empty
         # sample keeps all data out of the prompt: the LLM sees only the column
         # names here, and their types and allowed values in the schema. This
@@ -91,13 +87,7 @@ def load_datasets(connection: dict) -> dict[str, EngineDataset]:
         datasets[view] = {
             "view": view,
             "df": df,
-            # The source table with its schema: the index name, except for
-            # the ml snapshots, read only through their _latest views. Their
-            # base tables keep every snapshot, so a query may not name them.
-            "table_names": {
-                schema.name,
-                f"{view.split('.')[0]}.{schema.source.table}",
-            },
+            "table_names": {schema.name, view},
             "id_columns": {c["name"] for c in data["columns"] if c.get("role") == "id"},
             "time_columns": {
                 c["name"] for c in data["columns"] if c["type"] == "datetime"

@@ -205,7 +205,7 @@ def make_engine(datasets: dict[str, EngineDataset], agent_factory=GuardedAgent):
     Parameters
     ----------
     datasets : dict of str to EngineDataset
-        The index tables, from ``load_datasets``.
+        The v1 tables, from ``load_datasets``.
     agent_factory : callable, optional
         Takes a dataset and returns an agent. Tests pass a fake.
 

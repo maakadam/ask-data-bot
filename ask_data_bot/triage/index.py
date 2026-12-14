@@ -11,7 +11,7 @@ import yaml
 
 INDEX_PATH = Path(__file__).parent.parent / "knowledge" / "beam" / "index.yaml"
 
-# The Engine's schema files, one per index table. Triage only reads their
+# The Engine's schema files, one per v1 table. Triage only reads their
 # columns. Read here rather than through engine/semantic_layer.py, which
 # imports this module and PandasAI.
 SCHEMA_DIR = Path(__file__).parent.parent / "engine" / "schemas"
