@@ -222,6 +222,12 @@ def test_prompt_rules():
     assert "Never return a column name, or a view or table named inside" in rules
     # A count on a loaded table isn't refused for lack of a "signups" column.
     assert "Counts, sums and averages of a table's rows and columns" in rules
+    # Item 16 hand check: two tables that both fit were both listed, and the
+    # question refused. The fewest tables, but a split still needs its table.
+    assert "List the fewest tables that together hold everything" in rules
+    assert "Add a table only for a column the others don't have" in rules
+    assert "a measure split by a column of another table needs both" in rules
+    assert "List every table" not in prompt
 
 
 def test_prompt_has_the_missing_split_example():
