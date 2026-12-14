@@ -16,18 +16,7 @@ logger = logging.getLogger("ask_data_bot")
 
 
 def parse_allowlist(value: str | None) -> set[str]:
-    """Turn a comma-separated env var into a set of Slack IDs.
-
-    Parameters
-    ----------
-    value : str or None
-        For example ``"C123, C456"``. Empty or ``None`` gives an empty set.
-
-    Returns
-    -------
-    set of str
-        The IDs, without spaces or empty entries.
-    """
+    """Turn a comma-separated env var (``"C123, C456"``) into a set of Slack IDs."""
     if not value:
         return set()
     return {item.strip() for item in value.split(",") if item.strip()}
@@ -36,29 +25,7 @@ def parse_allowlist(value: str | None) -> set[str]:
 def post_in_thread(
     client, question_id: str, channel: str, thread_ts: str, text: str, kind: str
 ) -> bool:
-    """Post a reply in the thread and log it. A failed post never raises.
-
-    Parameters
-    ----------
-    client : slack_sdk.WebClient
-        The Slack client Bolt passes to the handler.
-    question_id : str
-        The question ID used in the log.
-    channel : str
-        The channel the question was asked in.
-    thread_ts : str
-        The thread to reply in.
-    text : str
-        The reply.
-    kind : str
-        What is posted, for the log: ``"working"``, ``"reply"`` or
-        ``"query"``.
-
-    Returns
-    -------
-    bool
-        True if Slack took the post.
-    """
+    """Post in the thread and log it; return whether Slack took it. Never raises."""
     try:
         client.chat_postMessage(channel=channel, thread_ts=thread_ts, text=text)
     except Exception as error:  # Network errors too: posting must not stop the run.
@@ -143,20 +110,7 @@ def handle_mention(graph, event: dict, client) -> None:
 
 
 def make_app(graph, bot_token: str) -> App:
-    """Build the Bolt app that sends every mention through the graph.
-
-    Parameters
-    ----------
-    graph : langgraph.graph.state.CompiledStateGraph
-        The graph from ``make_graph``.
-    bot_token : str
-        The bot token (``xoxb-``), from an env var.
-
-    Returns
-    -------
-    slack_bolt.App
-        The app, to be started with a Socket Mode handler.
-    """
+    """Build the Bolt app that sends every mention through the graph."""
     app = App(token=bot_token)
 
     @app.event("app_mention")
