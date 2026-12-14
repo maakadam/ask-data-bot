@@ -74,6 +74,50 @@ def test_format_result_leaves_a_list_cell_as_it_is():
     assert "[1, 2]" in format_result(table)
 
 
+def test_format_result_table_of_100_rows_is_not_cut():
+    table = pd.DataFrame({"day": range(100), "signups": range(100)})
+    text = format_result(table)
+    assert "Showing" not in text
+    assert text.endswith("```") and len(text.splitlines()) == 100 + 3
+
+
+def test_format_result_long_table_is_cut_at_100_rows():
+    table = pd.DataFrame({"day": range(1234), "signups": range(1234)})
+    lines = format_result(table).splitlines()
+    # Code fence, header, 100 rows, code fence, then the note.
+    assert len(lines) == 1 + 1 + 100 + 1 + 1
+    assert lines[-3].split() == ["99", "99"]
+    assert lines[-1] == "_Showing 100 of 1,234 rows._"
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        pd.DataFrame({"method": [], "revenue_usd": []}),
+        # A SUM over a period with no rows gives NULL.
+        pd.DataFrame({"revenue_usd": [None]}),
+        pd.DataFrame({"method": [None, None], "revenue_usd": [np.nan, None]}),
+        float("nan"),
+        np.float64("nan"),
+    ],
+)
+def test_format_result_no_data(result):
+    assert format_result(result) == "No data for that period."
+
+
+def test_format_result_some_empty_cells_are_data():
+    table = pd.DataFrame({"method": ["card", None], "revenue_usd": [None, None]})
+    assert format_result(table) != "No data for that period."
+
+
+def test_answer_no_data_keeps_the_template():
+    reply = format_answer("🔍", "Revenue in 2024.", float("nan"), ["t"], [], "abc123")
+    lines = reply.splitlines()
+    assert lines[1] == "I read this as: Revenue in 2024."
+    assert lines[3] == "No data for that period."
+    assert "*Based on:* `t`" in reply and "Question ID: abc123" in reply
+
+
 def test_answer_formats_a_raw_table():
     table = pd.DataFrame({"device": ["iOS", "Web"], "signups": [1234, 5678]})
     reply = format_answer("🔍", "Q.", table, ["t"], [], "abc123")

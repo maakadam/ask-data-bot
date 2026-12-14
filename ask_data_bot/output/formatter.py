@@ -22,6 +22,11 @@ REFUSAL = "We don't have that data."
 
 COULDNT_ANSWER = "I couldn't answer this. Try rephrasing, or ask the analytics team."
 
+NO_DATA = "No data for that period."
+
+# A longer table is posted cut at this many rows, with a note saying so.
+MAX_TABLE_ROWS = 100
+
 # The first line of an answer, by the label the lane set. An unknown label
 # gets the 🔍 line, so an answer is never shown as verified by mistake.
 LABEL_LINES = {
@@ -101,6 +106,27 @@ def format_cell(value):
     return value
 
 
+def is_no_data(result) -> bool:
+    """Tell whether a result is an empty period.
+
+    Parameters
+    ----------
+    result : int, float, str or pandas.DataFrame
+        The raw result from the lane.
+
+    Returns
+    -------
+    bool
+        True for a table with no rows, a table of only empty cells (a SUM over
+        no rows gives NULL) or a number that isn't finite (NaN).
+    """
+    if isinstance(result, pd.DataFrame):
+        return result.empty or bool(result.isna().all(axis=None))
+    if isinstance(result, Number) and not isinstance(result, bool):
+        return not math.isfinite(float(result))
+    return False
+
+
 def format_result(result) -> str:
     """Turn a lane's raw result into the text of the answer.
 
@@ -112,10 +138,14 @@ def format_result(result) -> str:
     Returns
     -------
     str
-        Text as it is; a number with ``format_number``; a table of one cell
+        "No data for that period." for an empty period (``is_no_data``);
+        text as it is; a number with ``format_number``; a table of one cell
         as ``name: value`` (for example ``revenue_usd: 97,036``); any other
-        table with its numbers formatted, in a code block.
+        table with its numbers formatted, in a code block, cut at
+        ``MAX_TABLE_ROWS`` rows with a note that says so.
     """
+    if is_no_data(result):
+        return NO_DATA
     if isinstance(result, pd.DataFrame):
         if result.shape == (1, 1):
             name, value = result.columns[0], format_cell(result.iat[0, 0])
@@ -123,8 +153,12 @@ def format_result(result) -> str:
             if isinstance(name, str) and name.strip():
                 return f"{name}: {value}"
             return str(value)
-        table = result.map(format_cell)
-        return f"```\n{table.to_string(index=False)}\n```"
+        table = result.head(MAX_TABLE_ROWS).map(format_cell)
+        text = f"```\n{table.to_string(index=False)}\n```"
+        if len(result) > MAX_TABLE_ROWS:
+            total = format_number(len(result))
+            text += f"\n_Showing {MAX_TABLE_ROWS} of {total} rows._"
+        return text
     if isinstance(result, Number):
         return format_number(result)
     return str(result)

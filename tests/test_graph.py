@@ -230,6 +230,37 @@ def test_answer_path_with_a_raw_table():
     assert "1,234.5" in reply
 
 
+def test_empty_period_says_no_data_and_shows_the_query():
+    """An empty result is an answer: "No data for that period." and its query."""
+
+    def empty_engine(question, tables, assumptions):
+        table = pd.DataFrame({"method": [], "revenue_usd": []})
+        return {**fake_engine(question, tables, assumptions), "result": table}
+
+    event = make_event(f"<@{BOT}> how much revenue last month?")
+    state = build(engine_fn=empty_engine).invoke({"event": event})
+
+    assert state["reply"].splitlines()[3] == "No data for that period."
+    assert state["query_reply"] is not None
+
+
+def test_long_table_is_cut_in_the_reply():
+    """A table over 100 rows is posted cut, with a note."""
+
+    def long_engine(question, tables, assumptions):
+        table = pd.DataFrame({"day": range(150), "signups": range(150)})
+        return {**fake_engine(question, tables, assumptions), "result": table}
+
+    reply = answer(
+        build(engine_fn=long_engine),
+        make_event(f"<@{BOT}> how much revenue last month?"),
+    )
+
+    assert "_Showing 100 of 150 rows._" in reply
+    table_lines = reply.split("```")[1].strip().splitlines()
+    assert len(table_lines) == 1 + 100  # header and the first 100 rows
+
+
 def test_no_query_message_without_an_answer():
     """A refusal or couldn't-answer has no second message."""
     event = make_event(f"<@{BOT}> how many tickets last week?")
