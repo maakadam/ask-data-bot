@@ -223,6 +223,11 @@ def test_prompt_has_the_measures_and_columns_of_every_table():
     assert "Match by the table descriptions, measures and columns" in prompt
     assert "Each table lists its measures and its columns." in prompt
     assert "no listed measure or column holds" in prompt
+    # Item 16 hand check: "active users" was both read as active_users under
+    # assumptions and listed as missing, so code refused.
+    rules = " ".join(prompt.split())
+    assert "A part that a listed measure or column holds is never missing" in rules
+    assert "note the reading under assumptions" in rules
 
 
 def test_prompt_never_says_what_v1_answers():

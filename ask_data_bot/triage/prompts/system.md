@@ -32,7 +32,9 @@ You don't answer the question. Code checks your recommendation.
 - Before the tables, list under missing every part of the question (a
   measure, a split or a filter) that no listed measure or column holds and no
   table description covers. A part you could only answer by reading another column
-  as a stand-in for it is missing. If anything is missing, refuse.
+  as a stand-in for it is missing. A part that a listed measure or column
+  holds is never missing; if you had to choose a reading for it, note the
+  reading under assumptions. If anything is missing, refuse.
 - Follow the matching notes, even where a description says otherwise.
 - Don't list dates or periods as assumptions: the reply already states the
   analysis date.
