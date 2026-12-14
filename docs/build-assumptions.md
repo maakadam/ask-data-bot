@@ -41,7 +41,7 @@ One line each: assumptions not covered by the prompt or docs. Decisions with the
 - "No GROUP BY on a raw timestamp" blocks only a key that is the timestamp column itself (by name, alias or position) in the outer GROUP BY; any truncation, a cast, `EXTRACT` or `TO_CHAR` passes.
 - A join key in `ON` must name its table or alias on both sides (`u.user_id = s.user_id`); a bare `user_id` can't be checked, so the join is blocked and PandasAI retries with the keys in the error.
 - A GROUP BY key and a selected column are the same when their names match and their tables match or one has none (`u.country` and `country`).
-- The code doesn't check that the tables Triage named connect through the joins; without a join, the question says to use one query per table, and the guardrail blocks any join between them.
+- The Engine links each table Triage named to the ones before it by the shortest chain of joins (ties broken by table name) and adds the tables on it. A table no chain reaches stays on its own: the question then says to use one query per table, and the guardrail blocks any join to it. The added tables' joins are allowed, not required, so the LLM may still run one query per table.
 - PandasAI is told "never a chart or plot" in a line before the question: PandasAI 3.0's `output_type` takes only one type.
 - A chart result is couldn't answer: v1 replies are text only.
 - A table result whose labels are in its index (a pandas groupby) gets them back as columns.

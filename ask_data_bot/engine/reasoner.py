@@ -130,6 +130,46 @@ def joins_between(datasets: list[EngineDataset]) -> list[tuple[str, str, str]]:
     return joins
 
 
+def join_path(start: str, targets: set[str], neighbours: dict) -> list[str]:
+    """Return the shortest chain of joined tables from ``start`` to any target.
+
+    ``start`` first, the target last; empty if no chain of joins reaches one.
+    """
+    paths = {start: [start]}
+    queue = [start]
+    for table in queue:
+        if table in targets:
+            return paths[table]
+        for other in sorted(neighbours.get(table, ())):
+            if other not in paths:
+                paths[other] = paths[table] + [other]
+                queue.append(other)
+    return []
+
+
+def with_connecting_tables(
+    tables: list[str], datasets: dict[str, EngineDataset]
+) -> list[str]:
+    """Add the tables needed to join the named ones, from the table files' joins.
+
+    Payments joins users only through subscriptions, so payments and users
+    get subscriptions too. Each named table is linked to the ones before it by
+    the shortest chain of joins; a table no chain reaches stays on its own.
+    """
+    neighbours = {view: set() for view in datasets}
+    for view, dataset in datasets.items():
+        for join in dataset["joins"]:
+            other = join["to"].rsplit(".", 1)[0]
+            if other in neighbours:
+                neighbours[view].add(other)
+                neighbours[other].add(view)
+    linked = list(tables[:1])
+    for table in tables[1:]:
+        path = join_path(table, set(linked), neighbours)
+        linked += [name for name in path or [table] if name not in linked]
+    return list(tables) + [name for name in linked if name not in tables]
+
+
 def join_keys(datasets: list[EngineDataset]) -> set[frozenset[str]]:
     """Return the joins between the given tables as pairs, for the guardrail."""
     return {
@@ -241,7 +281,9 @@ def make_engine(datasets: dict[str, EngineDataset], agent_factory=GuardedAgent):
     -------
     callable
         ``engine(question, tables, assumptions) -> EngineResult``, with
-        ``log``: the tries, their errors and, without an answer, why. It raises
+        ``log``: the tables it added, the tries, their errors and, without an
+        answer, why. The Engine works on the tables and the ones that connect
+        them (``with_connecting_tables``), and returns them all. It raises
         for an unknown table or a failed LLM or database call; the graph turns
         that into the couldn't-answer reply.
     """
@@ -250,6 +292,8 @@ def make_engine(datasets: dict[str, EngineDataset], agent_factory=GuardedAgent):
         question: str, tables: list[str], assumptions: list[str]
     ) -> EngineResult:
         """Answer the question on the tables, with a fresh agent."""
+        named = list(tables)
+        tables = with_connecting_tables(named, datasets)
         in_play = [datasets[table] for table in tables]
         # A fresh agent per question: no memory between questions or threads.
         agent = agent_factory(in_play)
@@ -263,7 +307,11 @@ def make_engine(datasets: dict[str, EngineDataset], agent_factory=GuardedAgent):
             name = number_name(result, agent.queries, agent.last_result)
             if name:
                 result = pd.DataFrame({name: [result]})
-        log = {"tries": agent.tries, "errors": ",".join(agent.errors) or "-"}
+        log = {
+            "added": ",".join(tables[len(named) :]) or "-",
+            "tries": agent.tries,
+            "errors": ",".join(agent.errors) or "-",
+        }
         if isinstance(response, ErrorResponse):
             log["why"] = "error_response"  # every try failed
         elif not agent.queries:

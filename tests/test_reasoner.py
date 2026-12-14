@@ -24,6 +24,7 @@ from ask_data_bot.engine.reasoner import (
     GuardedAgent,
     join_keys,
     make_engine,
+    with_connecting_tables,
     raw_result,
 )
 
@@ -561,10 +562,16 @@ def test_engine_three_tables_get_both_joins():
 
 
 def test_engine_says_when_tables_have_no_join():
-    # Review finding: with no join line, the LLM made one up.
-    engine, _, agent = make_fake_engine(NumberResponse(1234.0))
+    # Review finding: with no join line, the LLM made one up. Since the
+    # connecting tables are added, only a table no join reaches gets this.
+    datasets = {
+        **fake_datasets(),
+        "public.trials": fake_dataset("public.trials", {"trial_id"}, set()),
+    }
+    agent = FakeAgent(NumberResponse(1234.0), ("SELECT 1",))
+    engine = make_engine(datasets, agent_factory=lambda in_play: agent)
 
-    engine("Revenue and sessions.", ["public.payments", "public.sessions"], [])
+    engine("Revenue and trials.", ["public.payments", "public.trials"], [])
 
     assert "Join the tables only on these keys:" not in agent.question
     assert "These tables have no join between them: never join them" in agent.question
@@ -621,7 +628,12 @@ def test_engine_logs_why_it_gave_no_answer(response, queries, why):
 
     outcome = engine("How many payments?", ["public.payments"], [])
 
-    assert outcome["log"] == {"tries": 3, "errors": "ids,join", "why": why}
+    assert outcome["log"] == {
+        "added": "-",
+        "tries": 3,
+        "errors": "ids,join",
+        "why": why,
+    }
 
 
 def test_engine_logs_its_tries_with_an_answer():
@@ -630,7 +642,7 @@ def test_engine_logs_its_tries_with_an_answer():
     outcome = engine("How many payments?", ["public.payments"], [])
 
     assert outcome["ok"] is True
-    assert outcome["log"] == {"tries": 2, "errors": "aggregates"}
+    assert outcome["log"] == {"added": "-", "tries": 2, "errors": "aggregates"}
 
 
 def test_a_query_without_comments_passes_pandasais_own_check():
@@ -643,3 +655,72 @@ def test_a_query_without_comments_passes_pandasais_own_check():
 
     assert not is_sql_query_safe(sql, "postgres")
     assert is_sql_query_safe(without_comments(sql), "postgres")
+
+
+@pytest.mark.parametrize(
+    "named, expected",
+    [
+        # Already joined, or one table: nothing to add.
+        (["public.payments"], ["public.payments"]),
+        (
+            ["public.payments", "public.subscriptions"],
+            ["public.payments", "public.subscriptions"],
+        ),
+        # Payments reaches users only through subscriptions (issue #33).
+        (
+            ["public.payments", "public.users"],
+            ["public.payments", "public.users", "public.subscriptions"],
+        ),
+        (
+            ["public.users", "public.payments"],
+            ["public.users", "public.payments", "public.subscriptions"],
+        ),
+        # Two steps: sessions to payments through users and subscriptions.
+        (
+            ["public.sessions", "public.payments"],
+            [
+                "public.sessions",
+                "public.payments",
+                "public.subscriptions",
+                "public.users",
+            ],
+        ),
+    ],
+)
+def test_with_connecting_tables_adds_the_tables_on_the_join_path(named, expected):
+    assert with_connecting_tables(named, fake_datasets()) == expected
+
+
+def test_with_connecting_tables_leaves_a_table_no_join_reaches():
+    datasets = {
+        **fake_datasets(),
+        "public.trials": fake_dataset("public.trials", {"trial_id"}, set()),
+    }
+
+    tables = with_connecting_tables(["public.payments", "public.trials"], datasets)
+
+    assert tables == ["public.payments", "public.trials"]
+
+
+def test_engine_adds_the_connecting_table_and_its_joins():
+    # Revenue by region named without subscriptions: the Engine adds it.
+    engine, _, agent = make_fake_engine(NumberResponse(1234.0))
+
+    outcome = engine("Revenue from US users.", ["public.payments", "public.users"], [])
+
+    assert [d["view"] for d in agent.datasets] == [
+        "public.payments",
+        "public.users",
+        "public.subscriptions",
+    ]
+    assert outcome["tables"] == [
+        "public.payments",
+        "public.users",
+        "public.subscriptions",
+    ]
+    assert outcome["log"]["added"] == "public.subscriptions"
+    joins = [line for line in agent.question.splitlines() if " = " in line]
+    assert joins == [
+        "- payments.subscription_id = subscriptions.subscription_id (many to one)",
+        "- subscriptions.user_id = users.user_id (one to one)",
+    ]
