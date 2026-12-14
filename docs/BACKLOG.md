@@ -24,28 +24,29 @@ as given, so 6 and 7 keep theirs. Item 8 (PandasAI in a Docker sandbox) left v1 
 docs/MVP.md: running without it is an accepted risk (MVP, Engine), and it is the later fix.
 Its number isn't reused.
 
-## 16. All index tables
+## 16. The public base tables
 
 - **Branch:** `feature/all-tables`
-- **Goal:** every table in the index, except the excluded one, can be asked about.
+- **Goal:** every `public` base table in the index can be asked about.
+  Narrowed in the build (user's choice, 2026-12-14): first every index table but the excluded
+  one; the marts and ml tables are now left out, as outside the assignment's scope (they
+  overlapped with the base tables and caused the Q3 and Q4 misses in the hand check).
 - **Closes:** "Only payments and users are in the bot" (the "one table per question, with no
   joins" part is in item 17).
 - **May touch:** `ask_data_bot/engine/` (new schema files, `semantic_layer.py`),
-  `ask_data_bot/triage/` (`V1_VIEWS`, the temporary rule for unloaded tables), tests.
-  Widened in the build: `main.py`, to set the search_path to `public,marts,ml`, since the
-  read-only role finds only public and PandasAI needs bare table names. And after the
-  failed hand check: `graph.py`, to log the LLM's tables on a refusal (`llm_tables=`), so
-  a refusal in code can be explained from the log.
-- **Out of scope:** joins (item 17), editing `index.yaml` (re-copy only).
+  `ask_data_bot/triage/` (`V1_VIEWS`, the temporary rule for unloaded tables, the Router
+  prompt), tests. Widened after the failed hand check: `graph.py`, to log the LLM's tables on
+  a refusal (`llm_tables=`), so a refusal in code can be explained from the log.
+- **Out of scope:** joins (item 17), editing `index.yaml` (re-copy only), the marts and ml
+  tables.
 - **Done when:**
   - Hand-written schema files, from the Beam table files, for `public.sessions`,
-    `public.subscriptions`, `public.trials`, `marts.user_activity_metrics`,
-    `ml.churn_snapshot` and `ml.trial_snapshot`, the last two read through their `_latest`
-    views.
-  - A table name from the LLM may also be its `_latest` view.
-  - The Engine loads the tables from the index, not `V1_VIEWS`; the temporary rule for
-    unloaded tables is gone.
-  - Offline tests: every index table loads, and the `_latest` names pass the check.
+    `public.subscriptions` and `public.trials`.
+  - The Engine and Triage take the tables from the index, kept to the `public` schema
+    (`V1_SCHEMA`), not `V1_VIEWS`; the temporary rule for unloaded tables is gone.
+  - The Router prompt asks for the fewest tables that hold the question.
+  - Offline tests: every v1 table loads, and no marts or ml table reaches Triage or the
+    Engine.
   - You check by hand in the test channel that questions 3 and 4 get answers.
 
 ## 17. Joins in the Engine

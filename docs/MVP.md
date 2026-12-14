@@ -25,7 +25,7 @@ get better by removing limits that v1 put in.
 | Triage paths | Answer or refuse ("we don't have that data") |
 | Exploratory lane (Engine) | PandasAI on the tables Triage picks, joins included, no confirm step. Labelled 🔍 |
 | Verified lane (Metrics) | Three stored metrics (total users, total revenue, revenue last month), no parameters, no LLM. Labelled ✅ |
-| Data | Every table in the knowledge index (`index.yaml`), except the one it marks excluded |
+| Data | The `public` base tables in the knowledge index (`index.yaml`); its marts and ml tables are out of scope |
 | Thread context | Not used |
 
 **Analysis date:** one date for the whole bot, hard-coded as 2026-09-24, the last day of
@@ -33,12 +33,13 @@ the data snapshot. "Today", "this month" and "last month" are read from it, neve
 real date; the last complete month is August 2026. Triage, the Engine and Metrics all use
 it, and every answer states it in its footer. The data is a fixed snapshot, so the date
 only changes if the data does. (A per-table lookup doesn't work across all tables:
-`public.sessions` runs two days past it, and `ml.churn_snapshot` holds one snapshot from
-2026-04-30.)
+`public.sessions` runs two days past it.)
 
-The tables: `public.payments`, `public.users`, `public.sessions`, `public.subscriptions`,
-`public.trials`, `marts.user_activity_metrics`, `ml.churn_snapshot` and
-`ml.trial_snapshot` (the last two read through their `_latest` views, as the index says).
+The tables: `public.payments`, `public.users`, `public.sessions`, `public.subscriptions` and
+`public.trials`. The index also lists `marts.user_activity_metrics`, `ml.churn_snapshot` and
+`ml.trial_snapshot`; they are outside the assignment's scope and overlap with the base
+tables (daily activity, trial and churn predictions), so v1 leaves them out, in code
+(the user's choice, 2026-12-14).
 
 ## When v1 is done
 
@@ -64,8 +65,8 @@ the metric can't pass:
 Only the user and the course graders ask questions, in the test channel. Nobody is trying
 to break the bot.
 
-- **Kept: brakes against the LLM's own mistakes.** Read-only database role, only the tables
-  in the knowledge index, aggregates only (no single rows or personal data in a reply).
+- **Kept: brakes against the LLM's own mistakes.** Read-only database role, only the v1 tables
+  from the knowledge index, aggregates only (no single rows or personal data in a reply).
   Simple checks, enough to stop an LLM that writes `SELECT *` by accident.
 - **Dropped: hardening against an attacker.** No more rules written to stop a person who
   is trying to get round the checks. A limit that narrows what the bot can answer, without
@@ -134,14 +135,14 @@ before acceptance, if the user decides to.
 
 ### Triage
 
-- **In (from Scope):** matches the question to the tables in the index, and says whether it
+- **In (from Scope):** matches the question to the v1 tables from the index, and says whether it
   asks for exactly one of the verified metrics (see Metrics). "Revenue last month" matches
   whether it is asked as "last month" or as "August 2026". A question with a split, another
   period or any other change goes to the exploratory lane, not the metric.
 - **The LLM recommends, the code checks.** One LLM call returns the tables, the
   assumptions, which verified metric the question is (if any), and a recommended route
   (answer or refuse, with a short reason for a refusal). The code doesn't decide the route;
-  it checks the recommendation against the brakes: table names must be in the index, an
+  it checks the recommendation against the brakes: table names must be v1 tables, an
   answer needs at least one table, and "verified" holds only for a metric ID in the list,
   with that metric's table. When they disagree, the safer side wins: an answer without tables is
   refused, and a verified route that fails the check goes to the exploratory lane.
@@ -184,9 +185,6 @@ before acceptance, if the user decides to.
   notes list stays for traps found in testing.
 - **No fixed suggestion after a refusal.** The refusal reason may say what we have
   instead, as test question 5 expects ("signups by region or signup device").
-- **The `_latest` views count as their tables.** A table name from the LLM may also be
-  the `_latest` view the index tells it to read (`ml.churn_snapshot_latest`,
-  `ml.trial_snapshot_latest`), so a question we can answer isn't lost to a name check.
 
 ### Engine
 
@@ -194,7 +192,7 @@ before acceptance, if the user decides to.
   Triage named, joins included: the agent gets one dataframe per table, and the join keys
   come from the index's `joins` list. A fresh agent per question. It gets the rewritten
   question, Triage's assumptions and the analysis date, and returns the lane result (🔍).
-- **Schema files for every table.** One hand-written PandasAI schema file per table, as
+- **Schema files for every v1 table.** One hand-written PandasAI schema file per table, as
   for payments and users today: columns, ID and date columns, measures and notes, from the
   Beam table files. Their rules match the guardrail below (no "no joins, no WITH" left in
   them). Q3 and Q4 are only as good as these files.
