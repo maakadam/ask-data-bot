@@ -16,12 +16,10 @@ One line each: assumptions not covered by the prompt or docs.
 - No check for a mention that Slack delivers twice (for example after a Socket Mode reconnect): it is rare, and the thread would only get a second answer. Revisit if it shows up in the log.
 - `slack_sdk` is imported directly (for `SlackApiError`) without being listed in `pyproject.toml`: slack-bolt is built on it and always installs it.
 - Triage uses `gpt-4.1-mini` (the user's choice), set as `TRIAGE_MODEL` in `main.py` rather than an env var, with a 30-second timeout and 2 retries.
-- View names are the full table names from the knowledge index (`public.payments`, `public.users`), so the reply says "Based on the `public.payments` view".
-- The excluded table in `index.yaml` (`marts.user_revenue_summary`) is left out of the Router prompt: revenue questions go to `public.payments` anyway.
+- View names are the full table names (`table` in each table file: `public.payments`, `public.users`), so the reply says "Based on the `public.payments` view".
 - Triage assumptions are only how the LLM read an unclear word; dates and periods are left out of them, because the answer's footer states the analysis date. Triage gets the date (and "last month is August 2026") in its prompt.
-- The excluded table in `index.yaml` counts as an unknown name if the LLM returns it, so it ends in the couldn't-answer reply, not "not in the bot yet".
 - A table the LLM names twice counts once (`public.payments` twice is an answer on `public.payments`).
-- Table names from the LLM must match the index exactly; no trimming or case fixes. A near miss ends in the couldn't-answer reply.
+- Table names from the LLM must match a v1 table name exactly; no trimming or case fixes. A near miss ends in the couldn't-answer reply.
 - `V1_SUGGESTION` (the sentence after every refusal) is written by hand from the two v1 table descriptions; update it when `V1_VIEWS` changes. It lives in `triage/index.py`, not in `output/formatter.py`, because item 5 doesn't touch the output; the formatter adds it after the refusal text as before.
 - The prompt examples are made up, and none is one of the manual-test questions or close to one, so the manual check tests matching, not memory.
 - The prompt files are read once when the Router is built, so a missing file stops the bot at startup, not on the first question.
@@ -40,7 +38,7 @@ One line each: assumptions not covered by the prompt or docs.
 - `sqlglot` is imported directly by the guardrails without being listed in `pyproject.toml`: pandasai depends on it and pins its version.
 - PandasAI creates an empty `exports/charts/` folder when an agent starts; it is in `.gitignore`.
 - `V1_NOTES` is empty since item 10 (the churn note went); a note is added only when a test question shows a trap.
-- In an answer, a table name from the LLM outside the index still ends in the couldn't-answer reply, not a refusal (a refusal goes through whatever tables come with it): it is a bad LLM reply, and "we don't have that data" would be wrong for data we have under another name. Item 10 says only "else refuse".
+- In an answer, a table name from the LLM outside the v1 tables still ends in the couldn't-answer reply, not a refusal (a refusal goes through whatever tables come with it): it is a bad LLM reply, and "we don't have that data" would be wrong for data we have under another name. Item 10 says only "else refuse".
 - An answer whose rewritten question is empty goes to the Engine with the user's own words, not to the couldn't-answer reply.
 - The temporary rule's refusal reasons are "the bot can't answer questions on this data yet." and "the bot can't yet combine these kinds of data in one question.", after "We don't have that data: ". No wording was given. The LLM's reason is asked for as a lower-case phrase that follows the same prefix.
 - The refusal reason is trimmed, and a blank one gives the fixed "We don't have that data."; reasons and the rewritten question are not logged, only the route and the table names.
@@ -63,5 +61,8 @@ One line each: assumptions not covered by the prompt or docs.
 - Item 14: "no GROUP BY on a raw timestamp" blocks only a key that is the timestamp column itself (by name, alias or position); any truncation unit, a cast, `EXTRACT` or `TO_CHAR` passes, and the rule applies to the outer GROUP BY only.
 - Item 16: the three new schema files are written from ai-analyst-start at commit c2e71f5, not 2aee4fe (the index's commit): the only change between them is a note in trials.yaml (cancels on days 5 to 14, conversions on the ends_at day), which is in the file. `index.yaml` is unchanged between them, so it isn't re-copied.
 - Item 16: measures and golden queries that need a join are left out of the new schema files (monthly churn from missed renewals, `trial_day`, churn by country); subscriptions' `tenure_band` is left out too, as its period start is filled in per query.
-- Item 16: the v1 tables are the index tables whose schema is `public` (`V1_SCHEMA`), read from the name before the dot; the excluded table is a marts table, so the same filter drops it. A marts or ml name from the LLM ends in the couldn't-answer reply, like any name outside the list.
+- Item 16: the v1 tables are the files in `knowledge/tables/`, in file-name order (the order the index listed them in). A marts or ml name from the LLM ends in the couldn't-answer reply, like any name outside the list.
+- Item 16: each table file's `summary` is the table's description in ai-analyst-start's `index.yaml` (2aee4fe), copied as it was, so the Router prompt reads as before apart from the measures; it may mention joins v1 can't run yet ("break any metric down by region"), which the temporary rule refuses.
+- Item 16: three sentences of the schema descriptions became named measures (`churn_rate`, `active_subscriptions`, `trial_conversion_rate`), so Triage sees them; the names are ours, the definitions keep the old wording (`active_subscriptions` gains `COUNT(subscription_id)`, which the sentence implied).
+- Item 16: Triage shows the measure names only, on one line per table (`  Measures: a, b`), not their definitions; the definitions are for the Engine.
 - Item 16: the triage log line shows the LLM's tables (`llm_tables=`) only for a refusal, as the LLM gave them; an answer's `tables=` already shows the checked names.

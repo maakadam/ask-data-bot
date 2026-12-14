@@ -25,7 +25,7 @@ get better by removing limits that v1 put in.
 | Triage paths | Answer or refuse ("we don't have that data") |
 | Exploratory lane (Engine) | PandasAI on the tables Triage picks, joins included, no confirm step. Labelled 🔍 |
 | Verified lane (Metrics) | Three stored metrics (total users, total revenue, revenue last month), no parameters, no LLM. Labelled ✅ |
-| Data | The `public` base tables in the knowledge index (`index.yaml`); its marts and ml tables are out of scope |
+| Data | The five `public` base tables, one file each in `knowledge/tables/`, read by Triage and the Engine; the marts and ml tables are out of scope |
 | Thread context | Not used |
 
 **Analysis date:** one date for the whole bot, hard-coded as 2026-09-24, the last day of
@@ -36,10 +36,10 @@ only changes if the data does. (A per-table lookup doesn't work across all table
 `public.sessions` runs two days past it.)
 
 The tables: `public.payments`, `public.users`, `public.sessions`, `public.subscriptions` and
-`public.trials`. The index also lists `marts.user_activity_metrics`, `ml.churn_snapshot` and
-`ml.trial_snapshot`; they are outside the assignment's scope and overlap with the base
-tables (daily activity, trial and churn predictions), so v1 leaves them out, in code
-(the user's choice, 2026-12-14).
+`public.trials`. The database also has `marts.user_activity_metrics`, `ml.churn_snapshot`
+and `ml.trial_snapshot`; they are outside the assignment's scope and overlap with the base
+tables (daily activity, trial and churn predictions), so v1 has no file for them (the
+user's choice, 2026-12-14).
 
 ## When v1 is done
 
@@ -66,7 +66,7 @@ Only the user and the course graders ask questions, in the test channel. Nobody 
 to break the bot.
 
 - **Kept: brakes against the LLM's own mistakes.** Read-only database role, only the v1 tables
-  from the knowledge index, aggregates only (no single rows or personal data in a reply).
+  from the table files, aggregates only (no single rows or personal data in a reply).
   Simple checks, enough to stop an LLM that writes `SELECT *` by accident.
 - **Dropped: hardening against an attacker.** No more rules written to stop a person who
   is trying to get round the checks. A limit that narrows what the bot can answer, without
@@ -135,7 +135,7 @@ before acceptance, if the user decides to.
 
 ### Triage
 
-- **In (from Scope):** matches the question to the v1 tables from the index, and says whether it
+- **In (from Scope):** matches the question to the v1 tables from the table files, and says whether it
   asks for exactly one of the verified metrics (see Metrics). "Revenue last month" matches
   whether it is asked as "last month" or as "August 2026". A question with a split, another
   period or any other change goes to the exploratory lane, not the metric.
@@ -163,7 +163,7 @@ before acceptance, if the user decides to.
   | `question`: the user's words, unchanged | ✓ | ✓ | ✓ |
   | `rewritten_question` | ✓, given to the Engine | ✓, shown only | empty |
   | `route`: `exploratory`, `verified` or `refuse` | ✓ | ✓ | ✓ |
-  | `tables`: names from the index, checked | one or more | the metric's table | empty |
+  | `tables`: names of v1 tables, checked | one or more | the metric's table | empty |
   | `metric`: an ID from a fixed list in code | empty | for example `revenue_last_month` | empty |
   | `assumptions`: how unclear words were read | ✓, also given to the Engine | ✓ | empty |
   | `reason`: why it was refused | empty | empty | ✓ |
@@ -174,14 +174,15 @@ before acceptance, if the user decides to.
 - **The Engine gets only the tables Triage named.** A focused prompt; a missed table ends
   in "couldn't answer", which shows in testing, rather than a wrong table giving a wrong
   number nobody notices.
-- **Triage sees each table's columns.** Name and one-line description per column, read from
-  the Engine's schema files, next to the table descriptions from the index. The LLM can then
+- **Triage sees each table's measures and columns.** The measure names, and the name and
+  one-line description of each column, next to the table's summary, all from the same table
+  file the Engine reads. "Active users" then matches the `active_users` measure. The LLM can then
   see that no table has, for example, a marketing-channel column (Q5), and rewrite
   questions in the tables' own terms. The columns alone didn't stop Q5 being answered
   with signup device as a stand-in, so the LLM also lists the parts of the question no
   table holds (`missing`), and code refuses any reply where that list isn't empty (item 20).
 - **No hand-written matching notes to start with.** The churn note is dropped: it
-  contradicted the index, and was only there while subscriptions was outside v1. The empty
+  contradicted the table descriptions, and was only there while subscriptions was outside v1. The empty
   notes list stays for traps found in testing.
 - **No fixed suggestion after a refusal.** The refusal reason may say what we have
   instead, as test question 5 expects ("signups by region or signup device").
@@ -190,10 +191,10 @@ before acceptance, if the user decides to.
 
 - **In:** PandasAI 3.0.0 with gpt-4.1-mini (the model the course uses) on the tables
   Triage named, joins included: the agent gets one dataframe per table, and the join keys
-  come from the index's `joins` list. A fresh agent per question. It gets the rewritten
+  go in the table files, from ai-analyst-start's index `joins` list. A fresh agent per question. It gets the rewritten
   question, Triage's assumptions and the analysis date, and returns the lane result (🔍).
-- **Schema files for every v1 table.** One hand-written PandasAI schema file per table, as
-  for payments and users today: columns, ID and date columns, measures and notes, from the
+- **A table file for every v1 table.** One hand-written file per table, shared with Triage:
+  a PandasAI schema with columns, ID and date columns, measures, rules and notes, from the
   Beam table files. Their rules match the guardrail below (no "no joins, no WITH" left in
   them). Q3 and Q4 are only as good as these files.
 - **Brakes kept:**
