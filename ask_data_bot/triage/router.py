@@ -237,7 +237,16 @@ def make_router(llm, tables: list[dict] | None = None):
             }
         metric = check_metric(reply, checked_tables)
         if metric:
-            route = "verified"
+            # The stored query has one fixed meaning: the reply shows it, not
+            # the LLM's rewrite or readings, which the query never followed.
+            return {
+                "route": "verified",
+                "tables": checked_tables,
+                "rewritten_question": METRICS[metric]["read_as"],
+                "assumptions": [],
+                "reason": "",
+                "metric": metric,
+            }
         # Without a rewrite the Engine gets the user's own words.
         rewritten = reply.rewritten_question.strip() or question
         return {
@@ -246,7 +255,7 @@ def make_router(llm, tables: list[dict] | None = None):
             "rewritten_question": rewritten,
             "assumptions": list(reply.assumptions),
             "reason": "",
-            "metric": metric,
+            "metric": "",
         }
 
     return triage

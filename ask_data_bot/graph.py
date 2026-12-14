@@ -206,7 +206,13 @@ def make_graph(
         ):
             log_step(question_id, "triage", "error", error="invalid_decision")
             return {"route": "error", "reply": format_couldnt_answer(question_id)}
-        log_step(question_id, "triage", route, tables=",".join(tables) or "-")
+        log_step(
+            question_id,
+            "triage",
+            route,
+            tables=",".join(tables) or "-",
+            metric=metric or "-",
+        )
         if route == "refuse":
             return {"route": route, "tables": [], "reply": format_refusal(reason)}
         return {

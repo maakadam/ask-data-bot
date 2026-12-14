@@ -246,9 +246,20 @@ def test_prompt_has_the_verified_examples_and_the_near_miss():
     examples = build_prompt(TABLES).split("# Examples")[1].split("# Output")[0]
     assert "metric: revenue_last_month\nroute: verified" in examples
     assert "metric: total_users\nroute: verified" in examples
-    near_miss = examples.split("by payment method last month?")[1].split("Question:")[0]
+    near_miss = examples.split("card payments last month?")[1].split("Question:")[0]
     assert "route: exploratory" in near_miss
     assert "metric:" not in near_miss
+
+
+def test_examples_are_not_the_hand_checked_questions():
+    # Q1 and the near misses in docs/MVP.md test matching, not memory.
+    examples = load_prompt("system.md").split("# Examples")[1].lower()
+    for question in (
+        "how much revenue did we make last month?",
+        "what was revenue by payment method last month?",
+        "how many users do we have?",
+    ):
+        assert question not in examples
 
 
 def test_metric_ids_in_the_examples_are_in_the_list():
@@ -475,15 +486,23 @@ def test_verified_with_a_missing_part_is_refused():
 # The Router
 
 
-def test_verified_hands_on_the_metric():
+def test_verified_hands_on_the_metric_and_its_fixed_reading():
+    # The LLM's rewrite and readings are dropped: the stored query never
+    # followed them (item 13 review: July read as last month).
     llm = FakeLLM(
-        reply(["public.payments"], route="verified", metric="revenue_last_month")
+        reply(
+            ["public.payments"],
+            ["Revenue means refunds too."],
+            route="verified",
+            metric="revenue_last_month",
+            rewritten_question="Total revenue in July 2026.",
+        )
     )
-    decision = make_router(llm, TABLES)("How much revenue did we make last month?")
+    decision = make_router(llm, TABLES)("How much revenue did we make in July?")
     assert decision == {
         "route": "verified",
         "tables": ["public.payments"],
-        "rewritten_question": "Total revenue in August 2026.",
+        "rewritten_question": METRICS["revenue_last_month"]["read_as"],
         "assumptions": [],
         "reason": "",
         "metric": "revenue_last_month",
@@ -496,6 +515,7 @@ def test_failed_verified_hands_on_an_exploratory_answer():
     assert decision["route"] == "exploratory"
     assert decision["metric"] == ""
     assert decision["tables"] == ["public.payments"]
+    assert decision["rewritten_question"] == "Total revenue in August 2026."
 
 
 def test_answer_hands_on_the_rewrite_tables_and_assumptions():

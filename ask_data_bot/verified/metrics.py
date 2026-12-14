@@ -17,17 +17,21 @@ import pandas as pd
 
 from ask_data_bot.graph import EngineResult
 
-# Metric ID -> its table, what it is (for the Triage prompt) and its query.
-# Each query returns one cell, named so the reply reads `name: value`.
+# Metric ID -> its table, what it is (for the Triage prompt), how the reply
+# reads the question ("I read this as: …", the query's fixed meaning, not the
+# LLM's rewrite) and its query. Each query returns one cell, named so the
+# reply reads `name: value`.
 METRICS = {
     "total_users": {
         "table": "public.users",
         "description": "All user accounts ever created, as one number.",
+        "read_as": "Number of user accounts, all time.",
         "sql": "SELECT COUNT(DISTINCT user_id) AS users\nFROM public.users",
     },
     "total_revenue": {
         "table": "public.payments",
         "description": "All revenue to the analysis date, as one number.",
+        "read_as": "Total revenue, all time to 2026-09-24.",
         "sql": (
             "SELECT SUM(amount_usd) AS revenue_usd\n"
             "FROM public.payments\n"
@@ -37,6 +41,7 @@ METRICS = {
     "revenue_last_month": {
         "table": "public.payments",
         "description": "Revenue in the last complete month, as one number.",
+        "read_as": "Total revenue in August 2026.",
         "sql": (
             "SELECT SUM(amount_usd) AS revenue_usd\n"
             "FROM public.payments\n"

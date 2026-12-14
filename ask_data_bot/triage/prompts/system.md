@@ -38,7 +38,7 @@ You don't answer the question. Code checks your recommendation.
 
 # Verified metrics
 - Route verified only when the question asks for exactly one metric under
-  Verified metrics, as it stands: the same measure, the same period and
+  Verified metrics list, as it stands: the same measure, the same period and
   nothing else. Give its ID under metric, and its table under tables.
 - "Last month" and the month named under Analysis date are the same period.
 - A split, a filter, another period or another measure is exploratory, even
@@ -79,25 +79,25 @@ Last month is {last_month}.
 </notes>
 
 # Examples
-Question: How much revenue did we make last month?
+Question: What did we take in revenue in August 2026?
 missing: []
 tables: ["public.payments"]
 metric: revenue_last_month
 route: verified
 rewritten_question: Total revenue in August 2026.
 
-Question: How many users do we have?
+Question: How many accounts are there in total?
 missing: []
 tables: ["public.users"]
 metric: total_users
 route: verified
 rewritten_question: Number of user accounts, all time.
 
-Question: What was revenue by payment method last month?
+Question: How much revenue came from card payments last month?
 missing: []
 tables: ["public.payments"]
 route: exploratory
-rewritten_question: Total revenue by payment method, August 2026.
+rewritten_question: Total revenue from payments with method card, August 2026.
 
 Question: What was revenue by plan last quarter?
 missing: []

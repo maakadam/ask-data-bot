@@ -88,6 +88,17 @@ def test_no_single_number_is_no_answer(table):
     assert result["result"] == ""
 
 
+@pytest.mark.parametrize("metric_id", sorted(METRICS))
+def test_each_metric_has_a_fixed_reading(metric_id):
+    """The reply's "I read this as:" line for a verified answer."""
+    read_as = METRICS[metric_id]["read_as"]
+    assert read_as.strip() and read_as.endswith(".")
+
+
+def test_last_month_reading_names_the_last_complete_month():
+    assert last_complete_month() in METRICS["revenue_last_month"]["read_as"]
+
+
 def test_unknown_metric_raises():
     """An ID outside the list fails; the graph turns it into couldn't answer."""
     run_query, calls = fake_db(pd.DataFrame({"a": [1]}))
