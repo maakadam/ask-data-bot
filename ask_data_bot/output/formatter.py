@@ -40,6 +40,7 @@ LABEL_LINES = {
     "✅": "✅ *Verified:* from a checked, stored query.",
 }
 
+# Posted once Intake lets a question through.
 WORKING_ON_IT = "Working on it…"
 
 
@@ -158,11 +159,6 @@ def format_result(result) -> str:
 def format_blocked(reason: str) -> str | None:
     """Return the reply for a blocked message (``None``: post nothing)."""
     return BLOCKED_REPLIES.get(reason)
-
-
-def format_working() -> str:
-    """Return the reply posted once Intake lets a question through."""
-    return WORKING_ON_IT
 
 
 def format_refusal(reason: str = "") -> str:

@@ -10,7 +10,7 @@ from slack_bolt import App
 from slack_sdk.errors import SlackApiError
 
 from ask_data_bot.log import log_step
-from ask_data_bot.output.formatter import format_couldnt_answer, format_working
+from ask_data_bot.output.formatter import WORKING_ON_IT, format_couldnt_answer
 
 logger = logging.getLogger("ask_data_bot")
 
@@ -71,7 +71,7 @@ def handle_mention(graph, event: dict, client) -> None:
                             intake["question_id"],
                             intake["channel_id"],
                             intake["thread_ts"],
-                            format_working(),
+                            WORKING_ON_IT,
                             "working",
                         )
                 if "reply" in values:
