@@ -28,6 +28,15 @@ class FakeClient:
         self.posts.append({"channel": channel, "thread_ts": thread_ts, "text": text})
 
 
+class FailAnswerClient(FakeClient):
+    """Takes the first post ("working on it") and fails every later one."""
+
+    def chat_postMessage(self, channel, thread_ts, text):
+        if self.posts:
+            raise slack_api_error("rate_limited")
+        super().chat_postMessage(channel, thread_ts, text)
+
+
 def slack_api_error(code):
     """Return a SlackApiError like the Slack client raises, with an error code."""
     return SlackApiError(
@@ -50,13 +59,17 @@ class BrokenGraph:
         raise RuntimeError("bug")
 
 
-def test_answer_posts_working_then_answer_in_thread():
-    """An answered question gets "working on it", then the answer, in its thread."""
+def test_answer_posts_working_then_answer_then_query_in_thread():
+    """An answered question gets "working on it", the answer, then its query."""
     client = FakeClient()
     handle_mention(build(), make_event("<@U000BOT> what was revenue?"), client)
     assert client.posts[0]["text"] == format_working()
     assert "Revenue: $1,234.00" in client.posts[1]["text"]
-    assert len(client.posts) == 2
+    assert "SELECT" not in client.posts[1]["text"]
+    assert client.posts[2]["text"] == (
+        "*Query:*\n```SELECT SUM(amount_usd) FROM payments```"
+    )
+    assert len(client.posts) == 3
     for post in client.posts:
         assert post["channel"] == CHANNEL
         assert post["thread_ts"] == "1000000000.000100"
@@ -77,6 +90,7 @@ def test_refusal_posts_working_then_refusal():
     handle_mention(build(), make_event("<@U000BOT> signups by channel?"), client)
     assert client.posts[0]["text"] == format_working()
     assert client.posts[1]["text"].startswith("We don't have that data")
+    assert len(client.posts) == 2
 
 
 def test_blocked_question_gets_only_the_blocked_reply():
@@ -112,8 +126,9 @@ def test_network_error_on_working_post_still_answers(caplog):
     client = FakeClient(errors=[TimeoutError()])
     with caplog.at_level("INFO", logger="ask_data_bot"):
         handle_mention(build(), make_event("<@U000BOT> what was revenue?"), client)
-    assert len(client.posts) == 1
+    assert len(client.posts) == 2
     assert "Revenue: $1,234.00" in client.posts[0]["text"]
+    assert client.posts[1]["text"].startswith("*Query:*")
     assert "decision=post_failed kind=working error=TimeoutError" in caplog.text
     assert "step=engine decision=ok" in caplog.text
 
@@ -126,6 +141,16 @@ def test_posts_are_logged(caplog):
         )
     assert "step=slack decision=posted kind=working" in caplog.text
     assert "step=slack decision=posted kind=reply" in caplog.text
+    assert "step=slack decision=posted kind=query" in caplog.text
+
+
+def test_no_query_post_when_the_answer_post_failed(caplog):
+    """The query alone is never posted: a failed answer post skips it."""
+    client = FailAnswerClient()
+    with caplog.at_level("INFO", logger="ask_data_bot"):
+        handle_mention(build(), make_event("<@U000BOT> what was revenue?"), client)
+    assert [post["text"] for post in client.posts] == [format_working()]
+    assert "kind=query" not in caplog.text
 
 
 def test_graph_error_after_intake_gets_couldnt_answer():
