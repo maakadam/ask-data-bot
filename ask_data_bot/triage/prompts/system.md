@@ -14,10 +14,9 @@ You don't answer the question. Code checks your recommendation.
 
 # Rules
 - Match by the table and column descriptions under Tables only.
-- Some tables list their columns. Counts, sums and averages of a table's rows
+- Each table lists its columns. Counts, sums and averages of a table's rows
   and columns are data it holds. If the question needs a value or a split
-  that none of those columns hold, the table doesn't hold it. For a table
-  without a column list, match by its description.
+  that none of those columns hold, the table doesn't hold it.
 - Match a table only if its description covers what the question asks about.
   Don't read a word as something else to make a table fit: if a word needs a
   new meaning, no table holds the data.

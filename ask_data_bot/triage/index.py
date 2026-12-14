@@ -1,7 +1,7 @@
 """The knowledge index: the short list of data we have, read by the Router.
 
 The index is copied from ai-analyst-start (see ``knowledge/beam/README.md``).
-Which of its tables the Engine has loaded is set here, in ``V1_VIEWS``.
+The Engine loads every table in it, each with a schema file of its own.
 """
 
 from pathlib import Path
@@ -10,14 +10,10 @@ import yaml
 
 INDEX_PATH = Path(__file__).parent.parent / "knowledge" / "beam" / "index.yaml"
 
-# The Engine's schema files, one per loaded view. Triage only reads their
+# The Engine's schema files, one per index table. Triage only reads their
 # columns. Read here rather than through engine/semantic_layer.py, which
 # imports this module and PandasAI.
 SCHEMA_DIR = Path(__file__).parent.parent / "engine" / "schemas"
-
-# The views the Engine has loaded. Until backlog item 16, code refuses a question
-# on any other table (a temporary rule; see check_route in router.py).
-V1_VIEWS = ("public.payments", "public.users")
 
 # Matching notes the copied index can't carry, one line per known trap found in
 # testing. Empty for now: the churn note went with item 10 (docs/MVP.md, Triage).
@@ -36,28 +32,18 @@ def load_index(path: Path = INDEX_PATH) -> list[dict]:
     -------
     list of dict
         One dict per table, each with at least ``table`` and ``description``.
-
-    Raises
-    ------
-    ValueError
-        If a view in ``V1_VIEWS`` is missing from the index.
     """
     with open(path, encoding="utf-8") as file:
-        tables = yaml.safe_load(file)["tables"]
-    names = {table["table"] for table in tables}
-    missing = [view for view in V1_VIEWS if view not in names]
-    if missing:
-        raise ValueError(f"Views missing from the knowledge index: {missing}")
-    return tables
+        return yaml.safe_load(file)["tables"]
 
 
 def load_columns(view: str, schema_dir: Path = SCHEMA_DIR) -> list[tuple[str, str]]:
-    """Read a loaded view's columns from its Engine schema file.
+    """Read a table's columns from its Engine schema file.
 
     Parameters
     ----------
     view : str
-        The view, for example ``"public.users"``.
+        The index table, for example ``"public.users"``.
     schema_dir : pathlib.Path, optional
         The folder of schema files. Defaults to the Engine's.
 
@@ -69,7 +55,7 @@ def load_columns(view: str, schema_dir: Path = SCHEMA_DIR) -> list[tuple[str, st
     Raises
     ------
     FileNotFoundError
-        If the view has no schema file.
+        If the table has no schema file.
     """
     path = schema_dir / f"{view.split('.')[-1]}.yaml"
     with open(path, encoding="utf-8") as file:
@@ -81,13 +67,10 @@ def load_columns(view: str, schema_dir: Path = SCHEMA_DIR) -> list[tuple[str, st
 
 
 def describe_tables(tables: list[dict]) -> str:
-    """List every table for the Router prompt, with the columns of loaded ones.
+    """List every table for the Router prompt, with its columns.
 
-    Each table gets one line. A table in ``V1_VIEWS`` also gets one indented
-    line per column, from its schema file, so the LLM can see what data the
-    table holds. The list doesn't say which tables the Engine has loaded: the
-    LLM matches the question to the data we have, and code applies the
-    temporary rule.
+    Each table gets one line, then one indented line per column, from its
+    schema file, so the LLM can see what data the table holds.
 
     Parameters
     ----------
@@ -97,15 +80,14 @@ def describe_tables(tables: list[dict]) -> str:
     Returns
     -------
     str
-        Lines of the form ``- schema.table: description``, each loaded table
+        Lines of the form ``- schema.table: description``, each table
         followed by lines of the form ``  - column: description``.
     """
     lines = []
     for table in tables:
         description = " ".join(str(table["description"]).split())
         lines.append(f"- {table['table']}: {description}")
-        if table["table"] in V1_VIEWS:
-            lines.append("  Columns:")
-            for name, column_description in load_columns(table["table"]):
-                lines.append(f"  - {name}: {column_description}")
+        lines.append("  Columns:")
+        for name, column_description in load_columns(table["table"]):
+            lines.append(f"  - {name}: {column_description}")
     return "\n".join(lines)

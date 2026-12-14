@@ -16,20 +16,22 @@ from pydantic import BaseModel, Field
 
 from ask_data_bot.config import ANALYSIS_DATE, last_complete_month
 from ask_data_bot.graph import TriageDecision
-from ask_data_bot.triage.index import (
-    V1_NOTES,
-    V1_VIEWS,
-    describe_tables,
-    load_index,
-)
+from ask_data_bot.triage.index import V1_NOTES, describe_tables, load_index
 from ask_data_bot.verified.metrics import METRICS
 
 PROMPTS_DIR = Path(__file__).parent / "prompts"
 
-# Refusal reasons for the temporary rule in docs/BACKLOG.md: the Engine reads
-# only V1_VIEWS (until item 16), one table per question (until item 17). The
-# reply puts them after "We don't have that data: ".
-REASON_NOT_LOADED = "the bot can't answer questions on this data yet."
+# The views the index tells the LLM to read the ml snapshots through. They
+# count as their tables (docs/MVP.md, Triage), so a name from the LLM is turned
+# into the index name before it is checked.
+LATEST_VIEWS = {
+    "ml.churn_snapshot_latest": "ml.churn_snapshot",
+    "ml.trial_snapshot_latest": "ml.trial_snapshot",
+}
+
+# The refusal reason for the temporary rule in docs/BACKLOG.md: one table per
+# question, until item 17 (joins). The reply puts it after "We don't have that
+# data: ".
 REASON_SEVERAL_TABLES = "the bot can't yet combine these kinds of data in one question."
 
 
@@ -136,8 +138,9 @@ def check_route(reply: RouterReply, known: set[str]) -> tuple[str, list[str], st
     -------
     tuple of (str, list of str, str)
         The route (``"exploratory"`` for any answer, a verified one included,
-        or ``"refuse"``), the tables (empty for a refusal) and the refusal
-        reason (empty for an answer, and may be empty for a refusal).
+        or ``"refuse"``), the index tables (a ``_latest`` view given as its
+        table; empty for a refusal) and the refusal reason (empty for an
+        answer, and may be empty for a refusal).
         ``check_metric`` then decides whether an answer is verified.
 
     Raises
@@ -153,19 +156,18 @@ def check_route(reply: RouterReply, known: set[str]) -> tuple[str, list[str], st
     # LLM recommended an answer (item 20). Its reason may be empty here.
     if any(part.strip() for part in reply.missing):
         return "refuse", [], reply.reason.strip()
-    unknown = [name for name in reply.tables if name not in known]
+    names = [LATEST_VIEWS.get(name, name) for name in reply.tables]
+    unknown = [name for name in names if name not in known]
     if unknown:
         raise ValueError(f"Router named tables outside the index: {unknown!r}")
     # Keep the order the LLM gave, without repeats.
-    tables = list(dict.fromkeys(reply.tables))
+    tables = list(dict.fromkeys(names))
     if not tables:
         # An answer needs a table; the LLM's reason is for refusals only.
         return "refuse", [], ""
-    # The temporary rule (docs/BACKLOG.md), until items 16 and 17.
+    # The temporary rule (docs/BACKLOG.md), until item 17.
     if len(tables) > 1:
         return "refuse", [], REASON_SEVERAL_TABLES
-    if tables[0] not in V1_VIEWS:
-        return "refuse", [], REASON_NOT_LOADED
     return "exploratory", tables, ""
 
 
