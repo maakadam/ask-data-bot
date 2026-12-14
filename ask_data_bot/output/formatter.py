@@ -131,7 +131,8 @@ def format_answer(
     """
     lines = [
         LABEL_LINES.get(label, LABEL_LINES["🔍"]),
-        f"I read this as: {escape_slack(rewritten_question)}",
+        # One line: a newline in the rewrite would break the layout.
+        f"I read this as: {escape_slack(' '.join(rewritten_question.split()))}",
         "",
         # Blank lines from the lane would push "Based on:" far down. Leading
         # spaces stay: a table's header line may need them to line up.
@@ -162,8 +163,8 @@ def format_query(query: str) -> str | None:
         "Query:" and the query in a code block, or ``None`` when there is no
         query: then no second message is posted.
     """
-    # Triple backticks in the query would close the code block early.
-    query = escape_slack(query.replace("```", "")).strip()
+    # Backticks in the query could close the code block early.
+    query = escape_slack(query.replace("`", "")).strip()
     if not query:
         return None
     return f"*Query:*\n```{query}```"

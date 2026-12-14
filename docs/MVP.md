@@ -291,8 +291,6 @@ before acceptance, if the user decides to.
 
 - Only payments and users are in the bot, one table per question, with no joins.
 - No Metrics lane and no ✅ label.
-- Triage's code decides the route, there is no rewritten question or refusal reason, and
-  the Engine gets only the question and one view.
 - The Engine has the strict guardrail, the code check, the secret search and the
   50-row / 3,000-character caps; C6 and C8 fail today, C7 may.
 - docs/DECISIONS.md still describes the v1 build as it is (`V1_VIEWS`, two tables are "not

@@ -243,7 +243,10 @@ def make_graph(
 
 
 def answer(graph, event: dict) -> str | None:
-    """Run one Slack mention through the graph and return the reply.
+    """Run one Slack mention through the graph and return the first reply.
+
+    An answer's query, the second message, is in the state as
+    ``query_reply``; this returns only the first message.
 
     Parameters
     ----------
@@ -255,7 +258,7 @@ def answer(graph, event: dict) -> str | None:
     Returns
     -------
     str or None
-        The text to post in the thread, or ``None`` to post nothing.
+        The first text to post in the thread, or ``None`` to post nothing.
     """
     state = graph.invoke({"event": event})
     return state.get("reply")

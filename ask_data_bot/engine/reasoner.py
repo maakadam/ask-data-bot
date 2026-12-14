@@ -219,6 +219,9 @@ def make_engine(datasets: dict[str, EngineDataset], agent_factory=GuardedAgent):
         # a SQL string): post nothing of either.
         if contains_secret(f"{text or ''}\n{query}"):
             text, query = None, ""
+        # A blank result is no answer: the reply would show nothing.
+        if text is not None and not text.strip():
+            text = None
         return {
             "ok": text is not None,
             "label": "🔍",

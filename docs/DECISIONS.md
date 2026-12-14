@@ -89,6 +89,6 @@ This file, PROJECT_CONTEXT.md and docs/MVP.md are the only sources for the desig
 ## Output
 - **Text that doesn't come from a template is escaped for Slack (`&`, `<`, `>`).** Slack reads `<...>` as a link or mention even in code blocks: SQL with `<` would show garbled, and data could ping a channel.
 - **Every reply text, early replies included, comes from templates in `output/formatter.py`.** One place for the wording, and no LLM writes any of it.
-- **Both lanes return the same result (`ok`, `label`, `result`, `query`, `tables`, `assumptions`), and Output has one answer template** (item 12, docs/MVP.md, Output). The lane sets its label (🔍 or ✅) and the tables its query used, which replace Triage's pick in "Based on:". An unknown label gets the 🔍 line, so an answer is never shown as verified by mistake.
+- **Both lanes return the same result (`ok`, `label`, `result`, `query`, `tables`, `assumptions`), and Output has one answer template** (item 12, docs/MVP.md, Output). The lane sets its label (🔍 or ✅) and its tables, which "Based on:" shows; for now the Engine returns the tables Triage gave it, since its query reads exactly that one table. An unknown label gets the 🔍 line, so an answer is never shown as verified by mistake.
   Replaces: one 🔍 template with "not a defined metric" and the query inside the answer.
 - **The query is a second message in the thread, posted only if the answer post went through.** The answer stays short, and a query alone with no answer above it would make no sense. An answer with no query gets no second message.

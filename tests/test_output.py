@@ -66,6 +66,12 @@ def test_query_message():
 
 def test_query_with_backticks_cannot_close_the_code_block():
     assert format_query("SELECT ```1```") == "*Query:*\n```SELECT 1```"
+    assert format_query("SELECT ````1 ``") == "*Query:*\n```SELECT 1```"
+
+
+def test_rewritten_question_stays_on_one_line():
+    reply = format_answer("🔍", "Total revenue\nin  August.", "1", ["t"], [], "id")
+    assert reply.splitlines()[1] == "I read this as: Total revenue in August."
 
 
 def test_no_query_message_without_a_query():

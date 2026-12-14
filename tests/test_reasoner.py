@@ -272,6 +272,16 @@ def test_engine_returns_not_ok_when_no_query_ran():
     assert outcome["query"] == ""
 
 
+@pytest.mark.parametrize("text", ["", "   \n"])
+def test_engine_returns_not_ok_for_a_blank_result(text):
+    engine, _, _ = make_fake_engine(StringResponse(text))
+
+    outcome = engine("How many payments?", ["public.payments"], [])
+
+    assert outcome["ok"] is False
+    assert outcome["result"] == ""
+
+
 @pytest.mark.parametrize(
     "response, queries",
     [
