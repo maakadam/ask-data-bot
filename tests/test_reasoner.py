@@ -20,9 +20,8 @@ from ask_data_bot.engine.reasoner import (
     MAX_TEXT_LENGTH,
     GuardedAgent,
     dated_question,
-    format_number,
     make_engine,
-    result_to_text,
+    raw_result,
 )
 
 PAYMENTS = {"payments", "public.payments"}
@@ -33,26 +32,18 @@ PAYMENT_COLUMNS = PAYMENT_IDS | {"payment_date", "amount_usd", "method"}
 # --- Results ---
 
 
-@pytest.mark.parametrize(
-    "value, text",
-    [(97036, "97,036"), (97036.0, "97,036"), (0.53317, "0.5332"), (1234.5, "1,234.5")],
-)
-def test_format_number(value, text):
-    assert format_number(value) == text
-
-
-def test_result_to_text_by_response_type():
-    assert result_to_text(NumberResponse(1234)) == "1,234"
-    assert result_to_text(StringResponse("Revenue was $1,234.")) == (
-        "Revenue was $1,234."
-    )
+def test_raw_result_by_response_type():
+    assert raw_result(NumberResponse(1234)) == 1234
+    assert raw_result(StringResponse("Revenue was $1,234.")) == ("Revenue was $1,234.")
     table = pd.DataFrame({"device_type": ["iOS", "Web"], "signups": [12, 34]})
-    text = result_to_text(DataFrameResponse(table))
-    assert text.startswith("```\n") and text.endswith("\n```")
-    assert "iOS" in text and "34" in text
+    result = raw_result(DataFrameResponse(table))
+    assert result.to_dict("list") == {
+        "device_type": ["iOS", "Web"],
+        "signups": [12, 34],
+    }
 
 
-def test_result_to_text_keeps_group_labels():
+def test_raw_result_keeps_group_labels():
     payments = pd.DataFrame(
         {"method": ["card", "card", "paypal"], "amount_usd": [10.0, 12.0, 100.0]}
     )
@@ -60,40 +51,40 @@ def test_result_to_text_keeps_group_labels():
     frame = payments.groupby("method").sum()
 
     for value in (series, frame):
-        text = result_to_text(DataFrameResponse(value))
-        assert "card" in text and "paypal" in text and "method" in text
+        result = raw_result(DataFrameResponse(value))
+        assert list(result.columns) == ["method", "amount_usd"]
+        assert list(result["method"]) == ["card", "paypal"]
 
 
-def test_result_to_text_keeps_labels_from_an_unnamed_index():
+def test_raw_result_keeps_labels_from_an_unnamed_index():
     # Re-review R7: a sum over several columns has their names as its index.
     table = pd.DataFrame({"revenue": [1.0, 2.0], "refunds": [3.0, 4.0]})
-    text = result_to_text(DataFrameResponse(table[["revenue", "refunds"]].sum()))
-    assert "revenue" in text and "refunds" in text
+    result = raw_result(DataFrameResponse(table[["revenue", "refunds"]].sum()))
+    assert list(result.iloc[:, 0]) == ["revenue", "refunds"]
 
 
-def test_result_to_text_drops_row_numbers_after_a_sort():
+def test_raw_result_drops_row_numbers_after_a_sort():
     # Review F6: a sorted table has a plain index, not a group label.
     table = pd.DataFrame({"method": ["card", "paypal"], "revenue": [1.0, 2.0]})
-    text = result_to_text(DataFrameResponse(table.sort_values("revenue")))
-    assert "index" not in text
-    assert text.splitlines()[1].split() == ["method", "revenue"]
+    result = raw_result(DataFrameResponse(table.sort_values("revenue")))
+    assert list(result.columns) == ["method", "revenue"]
 
 
-def test_result_to_text_returns_none_when_there_is_no_answer():
+def test_raw_result_returns_none_when_there_is_no_answer():
     long_table = pd.DataFrame({"n": range(MAX_RESULT_ROWS + 1)})
-    assert result_to_text(DataFrameResponse(long_table)) is None
+    assert raw_result(DataFrameResponse(long_table)) is None
     # Review F5: no rows (a period with no data).
     empty_table = pd.DataFrame({"method": [], "revenue": []})
-    assert result_to_text(DataFrameResponse(empty_table)) is None
+    assert raw_result(DataFrameResponse(empty_table)) is None
     # One row, one cell, but too long: glued rows, not an aggregate.
     wide_table = pd.DataFrame({"rows": ["x" * (MAX_TEXT_LENGTH + 1)]})
-    assert result_to_text(DataFrameResponse(wide_table)) is None
+    assert raw_result(DataFrameResponse(wide_table)) is None
     long_text = "\n".join(f"line {n}" for n in range(MAX_RESULT_ROWS + 1))
-    assert result_to_text(StringResponse(long_text)) is None
-    assert result_to_text(StringResponse("x" * (MAX_TEXT_LENGTH + 1))) is None
-    assert result_to_text(NumberResponse(float("nan"))) is None
-    assert result_to_text(ErrorResponse()) is None
-    assert result_to_text(ChartResponse("exports/charts/chart.png", "")) is None
+    assert raw_result(StringResponse(long_text)) is None
+    assert raw_result(StringResponse("x" * (MAX_TEXT_LENGTH + 1))) is None
+    assert raw_result(NumberResponse(float("nan"))) is None
+    assert raw_result(ErrorResponse()) is None
+    assert raw_result(ChartResponse("exports/charts/chart.png", "")) is None
 
 
 def test_dated_question_puts_the_date_first():
@@ -156,6 +147,7 @@ def test_guarded_agent_runs_checked_code(local_agent):
 
     assert result == {"type": "number", "value": 122.0}
     assert len(agent.queries) == 1
+    assert agent.last_columns == ["total"]  # the name the number keeps
 
 
 def test_guarded_agent_blocks_code_before_it_runs(local_agent, tmp_path):
@@ -195,19 +187,24 @@ class FakeDataFrame:
 class FakeAgent:
     """Returns a fixed response and records the question it got."""
 
-    def __init__(self, response, queries):
+    def __init__(self, response, queries, columns=()):
         self.response = response
         self.planned_queries = queries
+        self.planned_columns = columns
         self.queries = []
+        self.last_columns = []
         self.question = None
 
     def chat(self, question):
         self.question = question
         self.queries = list(self.planned_queries)
+        self.last_columns = list(self.planned_columns)
         return self.response
 
 
-def make_fake_engine(response, queries=("SELECT SUM(amount_usd) FROM payments",)):
+def make_fake_engine(
+    response, queries=("SELECT SUM(amount_usd) FROM payments",), columns=()
+):
     """Return an engine_fn on one fake view, and the fake parts to inspect."""
     df = FakeDataFrame()
     dataset = {
@@ -218,7 +215,7 @@ def make_fake_engine(response, queries=("SELECT SUM(amount_usd) FROM payments",)
         "id_columns": PAYMENT_IDS,
         "time_columns": {"payment_date"},
     }
-    agent = FakeAgent(response, queries)
+    agent = FakeAgent(response, queries, columns)
     engine = make_engine({"public.payments": dataset}, agent_factory=lambda d: agent)
     return engine, df, agent
 
@@ -232,11 +229,38 @@ def test_engine_answers_with_result_and_query():
 
     assert outcome["ok"] is True
     assert outcome["label"] == "🔍"
-    assert outcome["result"] == "1,234"
+    assert outcome["result"] == 1234.0  # raw: Output formats it
     assert outcome["query"] == "SELECT SUM(amount_usd) FROM payments"
     assert outcome["tables"] == ["public.payments"]
     # The analysis date is in the footer, not an assumption.
     assert outcome["assumptions"] == []
+
+
+def test_engine_number_keeps_the_name_from_a_one_column_query():
+    engine, _, _ = make_fake_engine(NumberResponse(97036.0), columns=["revenue_usd"])
+
+    outcome = engine("Total revenue in August 2026.", ["public.payments"], [])
+
+    assert outcome["result"].to_dict("list") == {"revenue_usd": [97036.0]}
+
+
+@pytest.mark.parametrize("columns", [(), ("method", "revenue_usd")])
+def test_engine_number_stays_bare_without_a_one_column_query(columns):
+    engine, _, _ = make_fake_engine(NumberResponse(97036.0), columns=columns)
+
+    outcome = engine("Total revenue in August 2026.", ["public.payments"], [])
+
+    assert outcome["result"] == 97036.0
+
+
+def test_engine_returns_a_table_raw():
+    table = pd.DataFrame({"method": ["card", "paypal"], "revenue_usd": [1.0, 2.0]})
+    engine, _, _ = make_fake_engine(DataFrameResponse(table), columns=table.columns)
+
+    outcome = engine("Revenue by method.", ["public.payments"], [])
+
+    assert outcome["ok"] is True
+    assert outcome["result"].equals(table)
 
 
 def test_engine_gives_the_fixed_analysis_date_without_a_query():

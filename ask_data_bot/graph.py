@@ -7,6 +7,7 @@ the only memory, so a reply in the thread is a new run.
 import uuid
 from typing import Callable, TypedDict
 
+import pandas as pd
 from langgraph.graph import END, StateGraph
 
 from ask_data_bot.intake.guardrails import check_access_and_length
@@ -42,13 +43,14 @@ class EngineResult(TypedDict):
 
     Both lanes return these fields, so Output doesn't need to know which one
     ran. ``ok`` is False when the lane couldn't answer. ``label`` is ``"🔍"``
-    or ``"✅"``, set by the lane. ``result`` is the answer as text. ``tables``
-    are the tables the query used.
+    or ``"✅"``, set by the lane. ``result`` is the raw answer: a number, text
+    or a table (a one-cell table is a number with its name); Output turns it
+    into text. ``tables`` are the tables the query used.
     """
 
     ok: bool
     label: str
-    result: str
+    result: int | float | str | pd.DataFrame
     query: str
     tables: list[str]
     assumptions: list[str]
@@ -77,7 +79,7 @@ class BotState(TypedDict, total=False):
     assumptions: list[str]
     engine_ok: bool
     label: str
-    result: str
+    result: int | float | str | pd.DataFrame
     query: str
     reply: str | None
     query_reply: str | None
@@ -185,7 +187,8 @@ def make_graph(
             update = {
                 "engine_ok": bool(outcome["ok"]),
                 "label": str(outcome["label"]),
-                "result": str(outcome["result"]),
+                # Raw: Output formats it (a number or a table, not only text).
+                "result": outcome["result"],
                 "query": str(outcome["query"]),
                 # The tables the query used, from the lane, replace Triage's.
                 "tables": list(outcome["tables"]),
