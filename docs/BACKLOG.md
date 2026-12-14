@@ -73,4 +73,4 @@ this file. Before the backlog: graph skeleton with real Intake and Output (PR #4
 - **18. Grader access (PR #25):** a README for graders, and lean docs that describe the bot as built.
 - **6. Acceptance (PR #26):** the five test questions match "When v1 is done" in docs/MVP.md (2026-12-14); no fixes needed.
 - **21. Make the repo lean (PRs #28–#31):** shorter docstrings, fewer backstops, merged tests and shorter docs, with the same v1 behaviour.
-- **22. Eval set (PRs #32, #37, #39):** the course's eval kit with 15 own questions; the subscriptions questions fixed in a general way (issue #33), 12/20 → 15/20.
+- **22. Eval set (PRs #32, #37, #39):** the course's eval kit with 15 own questions; questions needing `public.subscriptions` now answer (issue #33, general fixes); 12/20 → 15/20 before the churn wording fix.
