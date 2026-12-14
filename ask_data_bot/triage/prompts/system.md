@@ -27,6 +27,9 @@ You don't answer the question. Code checks your recommendation.
 - List the fewest tables that together hold everything the question needs.
   Add a table only for a column the others don't have: a measure split by a
   column of another table needs both tables.
+- Tables combine only through the joins listed under them. If two tables you
+  need have no join between them, also list the tables whose joins connect
+  them.
 - If no table holds the data, return an empty list and refuse. Never return a
   near match.
 - Before the tables, list under missing every part of the question (a

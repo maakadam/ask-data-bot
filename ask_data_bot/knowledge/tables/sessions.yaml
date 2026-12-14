@@ -4,7 +4,9 @@
 # summary is for Triage: the table's description in index.yaml (commit
 # 2aee4fe), trimmed of anything this table can't answer alone.
 # Left out: the trial_day dimension and the sessions_by_trial_day golden query
-# (they need public.trials), the joins and the other golden query.
+# (they need public.trials; item 17 added the joins only, not these) and the
+# other golden query.
+# joins: from index.yaml's joins list (commit 2aee4fe), the ones from this table.
 
 table: public.sessions
 summary: >-
@@ -31,11 +33,16 @@ rules: |
   - A period includes its start and excludes its end: session_date >= start AND session_date < end.
   - Sessions run to 2026-09-26, two days past the analysis date: always add session_date < DATE '2026-09-25'.
   - The table is very large: always filter on session_date and group to a small result.
-  - Query only this table, and return only aggregates, never single rows. In the output, IDs may only be counted. WITH and window functions are fine.
+  - Join another table only on the joins given with the question. Return only aggregates, never single rows. In the output, IDs may only be counted. WITH and window functions are fine.
   - Never group by session_date itself: group by session_date::date, DATE_TRUNC('month', session_date) or EXTRACT(MONTH FROM session_date).
   Notes:
   - Monthly active users jump in September 2025 with the signup spike, and sessions rise in August 2026 when trials launched.
   - Average length is about 10.5 minutes for every activity type.
+
+joins:
+  - column: user_id
+    to: public.users.user_id
+    kind: many_to_one
 
 source:
   type: postgres

@@ -48,8 +48,8 @@ def describe_tables(tables: list[dict]) -> str:
     """List every table for the Router prompt, with its measures and columns.
 
     Each table gets one line, then one indented line per measure (with its
-    definition, the Engine's own) and per column, so the LLM can see what data
-    the table holds.
+    definition, the Engine's own), per column and per join from it, so the
+    LLM can see what data the table holds and which tables connect.
 
     Parameters
     ----------
@@ -61,7 +61,9 @@ def describe_tables(tables: list[dict]) -> str:
     str
         Lines of the form ``- schema.table: summary``, each table followed by
         ``  Measures:``, lines of the form ``  - measure: definition``,
-        ``  Columns:`` and lines of the form ``  - column: description``.
+        ``  Columns:``, lines of the form ``  - column: description``, and for
+        a table with joins ``  Joins:`` and lines of the form
+        ``  - column → schema.table.column``.
     """
     lines = []
     for table in tables:
@@ -72,4 +74,8 @@ def describe_tables(tables: list[dict]) -> str:
         lines.append("  Columns:")
         for column in table["columns"]:
             lines.append(f"  - {column['name']}: {one_line(column['description'])}")
+        if table.get("joins"):
+            lines.append("  Joins:")
+            for join in table["joins"]:
+                lines.append(f"  - {join['column']} → {join['to']}")
     return "\n".join(lines)

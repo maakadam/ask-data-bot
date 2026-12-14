@@ -4,8 +4,10 @@
 # summary is for Triage: the table's description in index.yaml (commit
 # 2aee4fe), trimmed of anything this table can't answer alone.
 # Left out: monthly churn from missed renewals (it needs public.payments), the
-# tenure_band dimension (its period start is filled in per query), the join
-# and both golden queries (they need a generated month list or public.users).
+# tenure_band dimension (its period start is filled in per query) and both
+# golden queries (they need a generated month list or public.users). Item 17
+# added the joins only, not these.
+# joins: from index.yaml's joins list (commit 2aee4fe), the ones from this table.
 
 table: public.subscriptions
 summary: >-
@@ -35,10 +37,15 @@ rules: |
   - Leave out subscriptions with start_date >= DATE '2026-09-25': they haven't started yet.
   - Free plans never end: leave them out of churn and retention.
   - Never read churn or active counts from status.
-  - Query only this table, and return only aggregates, never single rows. In the output, IDs may only be counted. WITH and window functions are fine.
+  - Join another table only on the joins given with the question. Return only aggregates, never single rows. In the output, IDs may only be counted. WITH and window functions are fine.
   - Never group by start_date or end_date itself: group by DATE_TRUNC('month', start_date), start_date::date or EXTRACT(YEAR FROM start_date).
   Notes:
   - Bulk start days are blocks, not organic signups; say so when one enters a comparison: 2025-09-17 (1,385 paid), 2026-07-30 (403 paid) and 2026-09-25 (582 paid, after the analysis date).
+
+joins:
+  - column: user_id
+    to: public.users.user_id
+    kind: one_to_one
 
 source:
   type: postgres

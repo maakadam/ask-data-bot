@@ -20,19 +20,22 @@ from ask_data_bot.triage.index import load_tables
 class EngineDataset(TypedDict):
     """One v1 table, ready for the Engine.
 
-    ``df`` is the PandasAI dataframe (or a fake in tests). ``table_names`` are
-    the names a query may use for the table: PandasAI's dataset name and the
+    ``df`` is the PandasAI dataframe (or a fake in tests). ``name`` is
+    PandasAI's dataset name, which its SQL uses (``payments``). ``table_names``
+    are the names a query may use for the table: the dataset name and the
     full table name.
     ``id_columns`` are the ID columns, which a query may only count in its
     output. ``time_columns`` are the timestamp columns, which a query may not
-    group by raw.
+    group by raw. ``joins`` are the joins from this table, as in its file.
     """
 
     view: str
+    name: str
     df: object
     table_names: set[str]
     id_columns: set[str]
     time_columns: set[str]
+    joins: list[dict]
 
 
 def build_description(table: dict) -> str:
@@ -78,7 +81,7 @@ def load_datasets(connection: dict) -> dict[str, EngineDataset]:
         data["source"]["connection"] = connection
         data["description"] = build_description(data)
         # PandasAI ignores the keys it doesn't know: table, summary, measures,
-        # rules and the columns' role.
+        # rules, joins and the columns' role.
         schema = SemanticLayerSchema(**data)
         df = SQLDatasetLoader(schema, f"beam/{schema.name}").load()
         # PandasAI puts the first 5 rows of the view in every prompt. An empty
@@ -89,11 +92,13 @@ def load_datasets(connection: dict) -> dict[str, EngineDataset]:
         df._head = pd.DataFrame(columns=[column.name for column in schema.columns])
         datasets[view] = {
             "view": view,
+            "name": schema.name,
             "df": df,
             "table_names": {schema.name, view},
             "id_columns": {c["name"] for c in data["columns"] if c.get("role") == "id"},
             "time_columns": {
                 c["name"] for c in data["columns"] if c["type"] == "datetime"
             },
+            "joins": data.get("joins", []),
         }
     return datasets

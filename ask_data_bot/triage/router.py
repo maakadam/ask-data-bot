@@ -21,11 +21,6 @@ from ask_data_bot.verified.metrics import METRICS
 
 PROMPTS_DIR = Path(__file__).parent / "prompts"
 
-# The refusal reason for the temporary rule in docs/BACKLOG.md: one table per
-# question, until item 17 (joins). The reply puts it after "We don't have that
-# data: ".
-REASON_SEVERAL_TABLES = "the bot can't yet combine these kinds of data in one question."
-
 
 class UnknownTablesError(ValueError):
     """The LLM named tables outside the v1 tables: a bad reply.
@@ -167,9 +162,7 @@ def check_route(reply: RouterReply, known: set[str]) -> tuple[str, list[str], st
     if not tables:
         # An answer needs a table; the LLM's reason is for refusals only.
         return "refuse", [], ""
-    # The temporary rule (docs/BACKLOG.md), until item 17.
-    if len(tables) > 1:
-        return "refuse", [], REASON_SEVERAL_TABLES
+    # Several tables are fine: the Engine joins them (item 17).
     return "exploratory", tables, ""
 
 
