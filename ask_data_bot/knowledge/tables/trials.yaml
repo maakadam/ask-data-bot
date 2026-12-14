@@ -22,9 +22,9 @@ measures:
   - name: converted_trials
     definition: >-
       COUNT(trial_id) of the matured trials with outcome = 'converted'.
-  - name: trial_conversion_rate
+  - name: trial_conversion_rate_pct
     definition: >-
-      converted_trials / matured_trials. Never divide by all trials or by trials with an outcome: trials still running would pull the rate down.
+      100.0 * converted_trials / matured_trials, a percent. Never divide by all trials or by trials with an outcome: trials still running would pull the rate down.
 
 notes:
   - Cancels fall only on trial days 5 to 14 (day 1 is the start day); every conversion falls on the ends_at day.

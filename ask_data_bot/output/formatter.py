@@ -33,6 +33,10 @@ MAX_RESULT_CHARS = 8000
 
 TEXT_CUT_NOTE = "_Cut to fit one message._"
 
+# The Engine gives a rate as a percent in a column named like this; Output
+# adds the % sign. It never guesses a rate from the value.
+PERCENT_SUFFIX = "_pct"
+
 # The first line of an answer, by the label the lane set. An unknown label
 # gets the 🔍 line, so an answer is never shown as verified by mistake.
 LABEL_LINES = {
@@ -77,19 +81,34 @@ def format_number(value) -> str:
     return f"{value:,.{decimals}f}".rstrip("0").rstrip(".")
 
 
-def format_cell(value):
-    """Format one table cell: numbers as ``format_number``, empty as blank."""
+def is_percent(column) -> bool:
+    """Tell whether a column holds a percent: its name ends in ``_pct``."""
+    return isinstance(column, str) and column.endswith(PERCENT_SUFFIX)
+
+
+def format_cell(value, percent: bool = False):
+    """Format one table cell: numbers as ``format_number``, empty as blank.
+
+    With ``percent``, a number gets a ``%`` sign.
+    """
     # A list or array in a cell is left as it is: pd.isna can't check it.
     if not pd.api.types.is_scalar(value):
         return value
     if pd.isna(value):
         return ""
     if isinstance(value, Number):
-        return format_number(value)
+        sign = "%" if percent and not isinstance(value, bool) else ""
+        return format_number(value) + sign
     # A date without a time shows as 2026-08-01, not 2026-08-01 00:00:00.
     if isinstance(value, pd.Timestamp) and value == value.normalize():
         return value.date().isoformat()
     return value
+
+
+def format_column(column: pd.Series) -> pd.Series:
+    """Format a table column's cells; a ``_pct`` column's numbers get a ``%``."""
+    percent = is_percent(column.name)
+    return column.map(lambda value: format_cell(value, percent))
 
 
 def is_no_data(result) -> bool:
@@ -126,14 +145,15 @@ def format_result(result) -> str:
     -------
     str
         ``NO_DATA`` for an empty period; a number formatted; a one-cell table
-        as ``name: value``; any other table in a code block, cut at
+        as ``name: value``; a number in a ``_pct`` column with a ``%``; any
+        other table in a code block, cut at
         ``MAX_TABLE_ROWS`` rows. Anything over ``MAX_RESULT_CHARS`` is cut,
         with a note.
     """
     if is_no_data(result):
         return NO_DATA
     if isinstance(result, pd.DataFrame) and result.shape != (1, 1):
-        table = result.head(MAX_TABLE_ROWS).map(format_cell)
+        table = result.head(MAX_TABLE_ROWS).apply(format_column)
         lines = cut_text(table.to_string(index=False)).splitlines()
         text = "```\n" + "\n".join(lines) + "\n```"
         # The first line is the header; the rest are rows.
@@ -142,7 +162,8 @@ def format_result(result) -> str:
             text += f"\n_Showing {shown:,} of {len(result):,} rows._"
         return text
     if isinstance(result, pd.DataFrame):
-        name, value = result.columns[0], format_cell(result.iat[0, 0])
+        name = result.columns[0]
+        value = format_cell(result.iat[0, 0], is_percent(name))
         # An unnamed column (0 from a pandas Series) is no label.
         text = f"{name}: {value}"
         if not (isinstance(name, str) and name.strip()):

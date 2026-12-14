@@ -411,6 +411,17 @@ def test_engine_number_keeps_the_name_of_the_cell_it_came_from():
     assert outcome["result"].to_dict("list") == {"revenue_usd": [97036.0]}
 
 
+def test_engine_rate_rounded_in_python_keeps_its_pct_name():
+    # Review finding: a rate rounded by the generated code showed bare, so
+    # Output couldn't add the % sign.
+    cell = pd.DataFrame({"churn_rate_pct": [Decimal("0.83544")]})
+    engine, _, _ = make_fake_engine(NumberResponse(0.835), last_result=cell)
+
+    outcome = engine("Annual churn rate in August 2026.", ["public.payments"], [])
+
+    assert format_result(outcome["result"]) == "churn_rate_pct: 0.835%"
+
+
 TWO_QUERIES = ("SELECT SUM(amount_usd) AS revenue FROM payments", "SELECT 2")
 
 
@@ -743,7 +754,7 @@ def test_engine_question_has_the_general_sql_rules_once():
     )
 
     lines = agent.question.splitlines()
-    rules = lines[lines.index("SQL rules:") + 1 : lines.index("SQL rules:") + 6]
+    rules = lines[lines.index("SQL rules:") + 1 : lines.index("SQL rules:") + 7]
     assert rules == [
         "- A period includes its start and excludes its end: date >= start AND "
         "date < end.",
@@ -754,6 +765,8 @@ def test_engine_question_has_the_general_sql_rules_once():
         "- Never group by a raw timestamp: use DATE_TRUNC('month', date), "
         "date::date or EXTRACT(YEAR FROM date).",
         "- WITH and window functions are fine.",
+        "- Give a rate or share as a percent, 100.0 * part / whole (53.32, not "
+        "0.5332), in a column whose name ends in _pct.",
     ]
     assert agent.question.count("Return only aggregates") == 1
 

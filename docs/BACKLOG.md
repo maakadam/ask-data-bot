@@ -21,6 +21,24 @@ as given, so 6 and 7 keep theirs. Item 8 (PandasAI in a Docker sandbox) left v1 
 docs/MVP.md: running without it is an accepted risk (MVP, Engine), and it is the later fix.
 Its number isn't reused.
 
+## 23. Rates as a percentage (issue #34)
+
+- **Branch:** `fix/rates-as-percent`
+- **Goal:** a rate reads as a percentage (53.32%), not a fraction (0.5332). The Engine gives
+  a rate as a percent in a column whose name ends in `_pct`, and Output adds `%` to such a
+  column. Output never guesses from the value.
+- **May touch:** `ask_data_bot/output/formatter.py`, the Engine's prompt
+  (`dated_question`), `number_name` (a rate rounded by the generated code keeps its
+  `_pct` name), the rate measures in `ask_data_bot/knowledge/tables/`, tests,
+  docs/MVP.md (Numbers), docs/DECISIONS.md, docs/build-assumptions.md.
+- **Out of scope:** Triage, the SQL guardrail, the verified lane, Block Kit; multiplying
+  every number below 1 by 100.
+- **Done when:**
+  - A `_pct` column, in a table or as `name: value`, shows with `%`; other numbers don't change.
+  - The Engine's prompt and the rate measures ask for a percent in a `_pct` column.
+  - MVP.md, DECISIONS and build-assumptions updated; offline tests; the eval's rate
+    questions pass.
+
 ## 19. Block Kit replies (stretch, optional)
 
 - **Branch:** `feature/block-kit`

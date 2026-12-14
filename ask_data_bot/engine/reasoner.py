@@ -230,6 +230,8 @@ def dated_question(
         "- Never group by a raw timestamp: use DATE_TRUNC('month', date), "
         "date::date or EXTRACT(YEAR FROM date).",
         "- WITH and window functions are fine.",
+        "- Give a rate or share as a percent, 100.0 * part / whole (53.32, not "
+        "0.5332), in a column whose name ends in _pct.",
     ]
     if joins:
         lines.append("Join the tables only on these keys:")
@@ -282,15 +284,17 @@ def raw_result(response):
 def number_name(value, queries: list[str], last_result) -> str | None:
     """Return the column name a single number keeps, or ``None`` to show it bare.
 
-    Only when exactly one query ran and returned that one cell: a number
-    worked out in Python would otherwise show under the wrong name.
+    Only when exactly one query ran and returned that one cell, maybe rounded
+    by the generated code (53.317 shown as 53.32): a number worked out in
+    Python would otherwise show under the wrong name.
     """
     if len(queries) != 1 or last_result is None or last_result.shape != (1, 1):
         return None
     try:
-        same = math.isclose(float(last_result.iat[0, 0]), float(value))
+        cell, value = float(last_result.iat[0, 0]), float(value)
     except (TypeError, ValueError):
         return None
+    same = any(math.isclose(round(cell, digits), value) for digits in range(11))
     return str(last_result.columns[0]) if same else None
 
 
