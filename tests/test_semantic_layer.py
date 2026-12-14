@@ -10,6 +10,7 @@ import pytest
 
 from ask_data_bot.config import ANALYSIS_DATE
 from ask_data_bot.engine.guardrails import GuardrailError, check_sql
+from ask_data_bot.engine.reasoner import join_lines
 from ask_data_bot.engine.semantic_layer import build_description, load_datasets
 from ask_data_bot.triage.index import load_tables
 
@@ -43,6 +44,21 @@ def test_load_datasets_builds_one_dataset_per_v1_table():
     assert datasets["public.users"]["id_columns"] == {"user_id"}
     assert payments["time_columns"] == {"payment_date"}
     assert datasets["public.users"]["time_columns"] == {"signup_date"}
+    assert payments["name"] == "payments"
+    assert datasets["public.users"]["joins"] == []
+
+
+def test_region_question_gets_the_joins_from_the_table_files():
+    # Revenue by region (item 17's hand check): payments to subscriptions to users.
+    datasets = load_datasets(FAKE_CONNECTION)
+    tables = ["public.payments", "public.subscriptions", "public.users"]
+
+    lines = join_lines([datasets[table] for table in tables])
+
+    assert lines == [
+        "- payments.subscription_id = subscriptions.subscription_id (many to one)",
+        "- subscriptions.user_id = users.user_id (one to one)",
+    ]
 
 
 def test_schema_has_columns_and_measures():

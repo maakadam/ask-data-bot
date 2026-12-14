@@ -22,6 +22,7 @@ from ask_data_bot.engine.guardrails import GuardrailError
 from ask_data_bot.engine.reasoner import (
     GuardedAgent,
     dated_question,
+    join_lines,
     make_engine,
     raw_result,
 )
@@ -125,15 +126,62 @@ def local_agent(tmp_path, monkeypatch):
     )
     name = df.schema.name
     agent = GuardedAgent(
-        {
-            "view": "public.payments",
-            "df": df,
-            "table_names": {name},
-            "id_columns": {"payment_id"},
-            "time_columns": set(),
-        }
+        [
+            {
+                "view": "public.payments",
+                "name": name,
+                "df": df,
+                "table_names": {name},
+                "id_columns": {"payment_id"},
+                "time_columns": set(),
+                "joins": [],
+            }
+        ]
     )
     return agent, name
+
+
+@pytest.fixture
+def local_join_agent(tmp_path, monkeypatch):
+    """A GuardedAgent on two made-up tables, to run a join locally."""
+    monkeypatch.chdir(tmp_path)
+    payments = pai.DataFrame(
+        pd.DataFrame({"subscription_id": [1, 1, 2], "amount_usd": [10.0, 12.0, 100.0]})
+    )
+    subscriptions = pai.DataFrame(
+        pd.DataFrame({"subscription_id": [1, 2], "plan": ["monthly", "annual"]})
+    )
+    datasets = []
+    for view, df in (("public.payments", payments), ("public.subscriptions", subscriptions)):
+        datasets.append(
+            {
+                "view": view,
+                "name": df.schema.name,
+                "df": df,
+                "table_names": {df.schema.name},
+                "id_columns": {"subscription_id"},
+                "time_columns": set(),
+                "joins": [],
+            }
+        )
+    return GuardedAgent(datasets), payments.schema.name, subscriptions.schema.name
+
+
+def test_guarded_agent_runs_a_join_over_its_tables(local_join_agent):
+    agent, payments, subscriptions = local_join_agent
+    sql = (
+        f"SELECT s.plan, SUM(p.amount_usd) AS revenue FROM {payments} p "
+        f"JOIN {subscriptions} s ON s.subscription_id = p.subscription_id "
+        "GROUP BY s.plan"
+    )
+
+    result = agent._execute_sql_query(sql)
+
+    assert dict(zip(result["plan"], result["revenue"])) == {
+        "monthly": 22.0,
+        "annual": 100.0,
+    }
+    assert agent.queries == [sql]
 
 
 def test_guarded_agent_runs_and_records_an_allowed_query(local_agent):
@@ -225,21 +273,69 @@ class FakeAgent:
         return self.response
 
 
+def fake_dataset(view, ids, times, joins=()):
+    """Return a made-up dataset on a fake dataframe."""
+    name = view.split(".")[1]
+    return {
+        "view": view,
+        "name": name,
+        "df": FakeDataFrame(),
+        "table_names": {name, view},
+        "id_columns": set(ids),
+        "time_columns": set(times),
+        "joins": list(joins),
+    }
+
+
+def fake_datasets():
+    """Payments, subscriptions, users and sessions, with the index joins."""
+    to_users = {"column": "user_id", "to": "public.users.user_id"}
+    return {
+        "public.payments": fake_dataset(
+            "public.payments",
+            PAYMENT_IDS,
+            {"payment_date"},
+            [
+                {
+                    "column": "subscription_id",
+                    "to": "public.subscriptions.subscription_id",
+                    "kind": "many_to_one",
+                }
+            ],
+        ),
+        "public.subscriptions": fake_dataset(
+            "public.subscriptions",
+            {"subscription_id", "user_id"},
+            {"start_date", "end_date"},
+            [{**to_users, "kind": "one_to_one"}],
+        ),
+        "public.users": fake_dataset("public.users", {"user_id"}, {"signup_date"}),
+        "public.sessions": fake_dataset(
+            "public.sessions",
+            {"session_id", "user_id"},
+            {"session_date"},
+            [{**to_users, "kind": "many_to_one"}],
+        ),
+    }
+
+
 def make_fake_engine(
     response, queries=("SELECT SUM(amount_usd) FROM payments",), last_result=None
 ):
-    """Return an engine_fn on one fake view, and the fake parts to inspect."""
-    df = FakeDataFrame()
-    dataset = {
-        "view": "public.payments",
-        "df": df,
-        "table_names": PAYMENTS,
-        "id_columns": PAYMENT_IDS,
-        "time_columns": {"payment_date"},
-    }
+    """Return an engine_fn on fake tables, and the fake parts to inspect.
+
+    The agent records the datasets it was built with as ``datasets``.
+    """
+    datasets = fake_datasets()
     agent = FakeAgent(response, queries, last_result)
-    engine = make_engine({"public.payments": dataset}, agent_factory=lambda d: agent)
-    return engine, df, agent
+    agent.datasets = None
+
+    def agent_factory(in_play):
+        agent.datasets = in_play
+        return agent
+
+    engine = make_engine(datasets, agent_factory=agent_factory)
+    return engine, datasets["public.payments"]["df"], agent
 
 
 def test_engine_answers_with_result_and_query():
@@ -384,17 +480,74 @@ def test_engine_raises_for_a_view_outside_v1():
     engine, _, _ = make_fake_engine(NumberResponse(1))
 
     with pytest.raises(KeyError):
-        engine("How many sessions?", ["public.sessions"], [])
+        engine("How many tickets?", ["public.tickets"], [])
 
 
-@pytest.mark.parametrize("tables", [[], ["public.payments", "public.users"]])
-def test_engine_raises_for_other_than_one_table(tables):
-    # One table per question until backlog item 17; Triage refuses the rest.
+def test_engine_raises_for_no_table():
+    # Triage never hands on an answer without tables: a backstop.
     engine, _, agent = make_fake_engine(NumberResponse(1))
 
     with pytest.raises(ValueError):
-        engine("How much revenue by country?", tables, [])
+        engine("How much revenue?", [], [])
     assert agent.question is None
+
+
+def test_engine_one_table_gets_no_joins():
+    engine, _, agent = make_fake_engine(NumberResponse(1234.0))
+
+    engine("Total revenue in August 2026.", ["public.payments"], [])
+
+    assert [d["view"] for d in agent.datasets] == ["public.payments"]
+    assert "Join" not in agent.question
+
+
+def test_engine_two_tables_get_one_dataframe_each_and_their_join():
+    engine, _, agent = make_fake_engine(NumberResponse(1234.0))
+
+    outcome = engine(
+        "Revenue by plan.", ["public.payments", "public.subscriptions"], []
+    )
+
+    assert [d["view"] for d in agent.datasets] == [
+        "public.payments",
+        "public.subscriptions",
+    ]
+    assert outcome["tables"] == ["public.payments", "public.subscriptions"]
+    lines = agent.question.splitlines()
+    start = lines.index("Join the tables only on these keys:")
+    assert lines[start + 1 : start + 2] == [
+        "- payments.subscription_id = subscriptions.subscription_id (many to one)"
+    ]
+    # Only the joins between the named tables: not subscriptions to users.
+    assert "users.user_id" not in agent.question
+
+
+def test_engine_three_tables_get_both_joins():
+    # Revenue by region: payments joins users only through subscriptions.
+    engine, _, agent = make_fake_engine(NumberResponse(1234.0))
+
+    engine(
+        "Revenue by region.",
+        ["public.payments", "public.subscriptions", "public.users"],
+        [],
+    )
+
+    assert len(agent.datasets) == 3
+    joins = [line for line in agent.question.splitlines() if " = " in line]
+    assert joins == [
+        "- payments.subscription_id = subscriptions.subscription_id (many to one)",
+        "- subscriptions.user_id = users.user_id (one to one)",
+    ]
+    # The joins come before the question.
+    assert agent.question.endswith("Question: Revenue by region.")
+
+
+def test_join_lines_skip_a_join_to_a_table_not_named():
+    datasets = fake_datasets()
+
+    lines = join_lines([datasets["public.sessions"], datasets["public.payments"]])
+
+    assert lines == []
 
 
 def test_engine_gets_the_rewritten_question_and_triage_assumptions():

@@ -76,6 +76,53 @@ def test_check_sql_allows_timestamps_truncated_in_group_by(sql):
     check_sql(sql, *USERS_VIEW)
 
 
+SUBSCRIPTIONS = {"subscriptions", "public.subscriptions"}
+# Three tables Triage named: the union of their names, IDs and timestamps.
+REGION_VIEWS = (
+    PAYMENTS | SUBSCRIPTIONS | USERS,
+    {"payment_id", "subscription_id", "user_id"},
+    {"payment_date", "start_date", "end_date", "signup_date"},
+)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        # Revenue by region: payments, subscriptions and users (item 17).
+        "SELECT u.country, SUM(p.amount_usd) AS revenue FROM payments p "
+        "JOIN subscriptions s ON s.subscription_id = p.subscription_id "
+        "JOIN users u ON u.user_id = s.user_id GROUP BY u.country",
+        "SELECT u.country, SUM(p.amount_usd) FROM public.payments p "
+        "JOIN public.subscriptions s ON s.subscription_id = p.subscription_id "
+        "JOIN public.users u ON u.user_id = s.user_id "
+        "WHERE p.payment_date >= DATE '2026-08-01' GROUP BY 1",
+        "SELECT u.country, COUNT(DISTINCT s.user_id) FROM subscriptions s "
+        "JOIN users u ON u.user_id = s.user_id GROUP BY u.country",
+    ],
+)
+def test_check_sql_allows_a_join_over_the_named_tables(sql):
+    check_sql(sql, *REGION_VIEWS)
+
+
+def test_check_sql_blocks_a_join_to_a_table_not_named():
+    sql = (
+        "SELECT u.country, COUNT(*) FROM sessions x "
+        "JOIN users u ON u.user_id = x.user_id GROUP BY u.country"
+    )
+    with pytest.raises(GuardrailError, match="not sessions"):
+        check_sql(sql, *REGION_VIEWS)
+
+
+def test_check_sql_blocks_an_id_from_a_joined_table_in_the_output():
+    sql = (
+        "SELECT s.user_id, SUM(p.amount_usd) FROM payments p "
+        "JOIN subscriptions s ON s.subscription_id = p.subscription_id "
+        "GROUP BY s.user_id"
+    )
+    with pytest.raises(GuardrailError, match="ID column user_id"):
+        check_sql(sql, *REGION_VIEWS)
+
+
 @pytest.mark.parametrize(
     "sql",
     [

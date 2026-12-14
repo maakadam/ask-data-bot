@@ -1,6 +1,7 @@
-"""The Reasoner: PandasAI v3 answers the question on the table Triage named.
+"""The Reasoner: PandasAI v3 answers the question on the tables Triage named.
 
-It gets Triage's rewritten question and assumptions. Every query PandasAI
+It gets Triage's rewritten question and assumptions, one dataframe per table,
+and the joins between those tables from the table files. Every query PandasAI
 writes goes through the Engine guardrails before it runs, and runs read-only.
 The analysis date goes ahead of the question, so "last month" means the last
 complete month in the data.
@@ -54,15 +55,23 @@ class GuardedAgent(Agent):
 
     Parameters
     ----------
-    dataset : EngineDataset
-        The one view the agent may query.
+    datasets : list of EngineDataset
+        The tables the agent may query, one dataframe each. A query may use
+        any of their names, and their ID and timestamp columns are checked
+        together.
     """
 
-    def __init__(self, dataset: EngineDataset):
-        super().__init__(dataset["df"])
-        self.table_names = {name.lower() for name in dataset["table_names"]}
-        self.time_columns = {name.lower() for name in dataset["time_columns"]}
-        self.id_columns = {name.lower() for name in dataset["id_columns"]}
+    def __init__(self, datasets: list[EngineDataset]):
+        super().__init__([dataset["df"] for dataset in datasets])
+        self.table_names = {
+            name.lower() for dataset in datasets for name in dataset["table_names"]
+        }
+        self.time_columns = {
+            name.lower() for dataset in datasets for name in dataset["time_columns"]
+        }
+        self.id_columns = {
+            name.lower() for dataset in datasets for name in dataset["id_columns"]
+        }
         self.queries: list[str] = []
         self.last_result: pd.DataFrame | None = None
 
@@ -90,8 +99,43 @@ class GuardedAgent(Agent):
         return result
 
 
-def dated_question(question: str, assumptions: list[str] | None = None) -> str:
-    """Put the analysis date and Triage's assumptions ahead of the question.
+def join_lines(datasets: list[EngineDataset]) -> list[str]:
+    """List the joins between the given tables, from their table files.
+
+    A join is listed only when both its tables are given; PandasAI's SQL
+    names a table by its dataset name, so the lines do too.
+
+    Parameters
+    ----------
+    datasets : list of EngineDataset
+        The tables of the question.
+
+    Returns
+    -------
+    list of str
+        One line per join, for example ``- payments.subscription_id =
+        subscriptions.subscription_id (many to one)``.
+    """
+    names = {dataset["view"]: dataset["name"] for dataset in datasets}
+    lines = []
+    for dataset in datasets:
+        for join in dataset["joins"]:
+            to_table, to_column = join["to"].rsplit(".", 1)
+            if to_table in names:
+                kind = join["kind"].replace("_", " ")
+                lines.append(
+                    f"- {dataset['name']}.{join['column']} = "
+                    f"{names[to_table]}.{to_column} ({kind})"
+                )
+    return lines
+
+
+def dated_question(
+    question: str,
+    assumptions: list[str] | None = None,
+    joins: list[str] | None = None,
+) -> str:
+    """Put the analysis date, the joins and Triage's assumptions ahead of the question.
 
     Parameters
     ----------
@@ -99,6 +143,8 @@ def dated_question(question: str, assumptions: list[str] | None = None) -> str:
         The question as Triage rewrote it.
     assumptions : list of str, optional
         How Triage read unclear words; the answer follows the same readings.
+    joins : list of str, optional
+        The joins between the question's tables, from ``join_lines``.
 
     Returns
     -------
@@ -113,6 +159,9 @@ def dated_question(question: str, assumptions: list[str] | None = None) -> str:
         # PandasAI 3.0's output_type takes one type only, so it is said here.
         "Answer with a number, a text or a table, never a chart or plot.",
     ]
+    if joins:
+        lines.append("Join the tables only on these keys:")
+        lines.extend(joins)
     if assumptions:
         lines.append("Read the question with these assumptions:")
         lines.extend(f"- {item}" for item in assumptions)
@@ -207,29 +256,30 @@ def make_engine(datasets: dict[str, EngineDataset], agent_factory=GuardedAgent):
     datasets : dict of str to EngineDataset
         The v1 tables, from ``load_datasets``.
     agent_factory : callable, optional
-        Takes a dataset and returns an agent. Tests pass a fake.
+        Takes a list of datasets and returns an agent. Tests pass a fake.
 
     Returns
     -------
     callable
         Takes the rewritten question, the tables and Triage's assumptions,
-        and returns an ``EngineResult``. It raises for more than one table, a
-        table not loaded or a failed LLM or database call; the graph turns
-        that into the couldn't-answer reply.
+        and returns an ``EngineResult``. It raises for no table, a table not
+        loaded or a failed LLM or database call; the graph turns that into
+        the couldn't-answer reply.
     """
 
     def engine(
         question: str, tables: list[str], assumptions: list[str]
     ) -> EngineResult:
-        """Answer the question on the one table, with a fresh agent."""
-        # One table per question until backlog item 17 (joins); Triage's
-        # code refuses more, so this is only a backstop.
-        if len(tables) != 1:
-            raise ValueError(f"The Engine reads one table, got {tables!r}")
-        dataset = datasets[tables[0]]
+        """Answer the question on the tables, with a fresh agent."""
+        # Triage's code never hands on an answer without tables: a backstop.
+        if not tables:
+            raise ValueError("The Engine needs at least one table.")
+        in_play = [datasets[table] for table in tables]
         # A fresh agent per question: no memory between questions or threads.
-        agent = agent_factory(dataset)
-        response = agent.chat(dated_question(question, assumptions))
+        agent = agent_factory(in_play)
+        response = agent.chat(
+            dated_question(question, assumptions, join_lines(in_play))
+        )
         result = raw_result(response)
         query = ";\n".join(agent.queries)
         # A number keeps the name of the one cell it came from, for example
