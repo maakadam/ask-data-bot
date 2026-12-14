@@ -21,36 +21,23 @@ as given, so 6 and 7 keep theirs. Item 8 (PandasAI in a Docker sandbox) left v1 
 docs/MVP.md: running without it is an accepted risk (MVP, Engine), and it is the later fix.
 Its number isn't reused.
 
-## 23. Rates as a percentage (issue #34)
-
-- **Branch:** `fix/rates-as-percent`
-- **Goal:** a rate reads as a percentage (53.32%), not a fraction (0.5332). The Engine gives
-  a rate as a percent in a column whose name ends in `_pct`, and Output adds `%` to such a
-  column. Output never guesses from the value.
-- **May touch:** `ask_data_bot/output/formatter.py`, the Engine's prompt
-  (`dated_question`), `number_name` (a rate rounded by the generated code keeps its
-  `_pct` name), the rate measures in `ask_data_bot/knowledge/tables/`, tests,
-  docs/MVP.md (Numbers), docs/DECISIONS.md, docs/build-assumptions.md.
-- **Out of scope:** Triage, the SQL guardrail, the verified lane, Block Kit; multiplying
-  every number below 1 by 100.
-- **Done when:**
-  - A `_pct` column, in a table or as `name: value`, shows with `%`; other numbers don't change.
-  - The Engine's prompt and the rate measures ask for a percent in a `_pct` column.
-  - MVP.md, DECISIONS and build-assumptions updated; offline tests; the eval's rate
-    questions pass.
-
-## 19. Block Kit replies (stretch, optional)
+## 19. Block Kit replies (issue #38)
 
 - **Branch:** `feature/block-kit`
-- **Goal:** the answer laid out in Slack blocks, with a "Show query" button in place of the
-  second message. The stretch goal in docs/MVP.md: built only if you decide to, and it never
-  holds up Acceptance.
-- **May touch:** `ask_data_bot/output/`, `slack_app.py`, tests; Interactivity on in the Slack
-  app (by hand).
-- **Out of scope:** charts, follow-ups, any change to the lanes.
+- **Goal:** one message per question: "Working on it…" is edited into the reply, laid out in
+  Slack blocks, and the query follows in the thread as an SQL snippet in place of the text
+  message. Was the stretch goal in docs/MVP.md, with a "Show query" button; the user chose the
+  snippet (2026-12-14): no button, no query store, no Interactivity.
+- **May touch:** `ask_data_bot/output/`, `slack_app.py`, tests, docs; the Slack app's
+  `files:write` scope (by hand).
+- **Out of scope:** charts, follow-ups, any change to the graph or the lanes.
 - **Done when:**
-  - The answer is posted in blocks; "Show query" posts the query in the thread.
-  - A long table is split so no section block holds more than 3,000 characters.
+  - Every reply edits "Working on it…" when there is one, and falls back to a new post if the
+    edit fails or there was none.
+  - Replies go out in section blocks, none over 3,000 characters; a code block split across
+    two stays closed in each.
+  - An answer's query is an SQL snippet in the thread; if the upload fails, the text message
+    as before.
   - Offline tests with a fake Slack client; the smoke test still passes.
 
 ## For the evals (after v1)
@@ -92,3 +79,4 @@ this file. Before the backlog: graph skeleton with real Intake and Output (PR #4
 - **6. Acceptance (PR #26):** the five test questions match "When v1 is done" in docs/MVP.md (2026-12-14); no fixes needed.
 - **21. Make the repo lean (PRs #28–#31):** shorter docstrings, fewer backstops, merged tests and shorter docs, with the same v1 behaviour.
 - **22. Eval set (PRs #32, #37, #39):** the course's eval kit with 15 own questions; questions needing `public.subscriptions` now answer (issue #33, general fixes); 12/20 → 15/20 before the churn wording fix.
+- **23. Rates as a percentage (PR #40):** a rate comes as a percent in a `_pct` column, and Output adds `%` there.
