@@ -73,8 +73,8 @@ def send_reply(
 
     The reply goes out in section blocks, with ``text`` as the fallback Slack
     shows in notifications. Without a "Working on it…" message, or if the
-    edit fails, the reply is a new post, so the thread never stops at
-    "Working on it…". Never raises.
+    edit fails, the reply is a new post, and if that fails too, a post of the
+    text alone, so the thread never stops at "Working on it…". Never raises.
     """
     blocks = to_blocks(text)
     if working_ts:
@@ -94,6 +94,9 @@ def send_reply(
     posted = post_in_thread(
         client, question_id, channel, thread_ts, text, "reply", blocks
     )
+    if posted is None:
+        # Slack may have refused the blocks themselves: try the text alone.
+        posted = post_in_thread(client, question_id, channel, thread_ts, text, "reply")
     return posted is not None
 
 

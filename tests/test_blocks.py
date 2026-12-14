@@ -40,6 +40,20 @@ def test_long_table_is_split_with_each_code_block_closed():
     ]
 
 
+def test_cut_at_a_fence_leaves_no_empty_code_block():
+    """A cut just before a closing fence or just after an opening one adds no empty block."""
+    before_close = "```\n" + "r" * 2986 + "\n```\nnext"
+    after_open = "a" * 2985 + "\n```\nrow\n```"
+    for text in (before_close, after_open):
+        sections = texts(to_blocks(text))
+        for section in sections:
+            assert len(section) <= MAX_SECTION_CHARS
+            assert "```\n```" not in section
+            assert section.count("```") % 2 == 0
+    assert texts(to_blocks(before_close))[-1] == "next"
+    assert texts(to_blocks(after_open))[-1] == "```\nrow\n```"
+
+
 def test_very_long_line_is_cut_by_characters():
     """One line longer than a section is cut into pieces that fit."""
     text = "x" * (2 * MAX_SECTION_CHARS + 10)

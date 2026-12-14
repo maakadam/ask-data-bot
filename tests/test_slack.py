@@ -16,7 +16,8 @@ from tests.test_graph import CHANNEL, build, make_event
 class FakeClient:
     """Records every post and edit instead of sending them to Slack.
 
-    ``errors`` are raised one per post, in order, before posting works again;
+    ``errors`` are raised one per post, in order (``None``: that post works),
+    before posting works again;
     ``update_errors`` and ``upload_errors`` the same for edits and uploads.
     """
 
@@ -29,8 +30,9 @@ class FakeClient:
         self.upload_errors = list(upload_errors)
 
     def chat_postMessage(self, channel, thread_ts, text, blocks=None):
-        if self.errors:
-            raise self.errors.pop(0)
+        error = self.errors.pop(0) if self.errors else None
+        if error:
+            raise error
         self.posts.append(
             {"channel": channel, "thread_ts": thread_ts, "text": text, "blocks": blocks}
         )
@@ -180,8 +182,8 @@ def test_other_channel_gets_no_posts(caplog):
 
 
 def test_failed_posts_do_not_raise(caplog):
-    """Slack errors on both posts are logged under the question ID, not raised."""
-    client = FakeClient(errors=[slack_api_error("not_in_channel")] * 2)
+    """Slack errors on every post are logged under the question ID, not raised."""
+    client = FakeClient(errors=[slack_api_error("not_in_channel")] * 3)
     with caplog.at_level("INFO", logger="ask_data_bot"):
         ask(client)
     assert client.posts == []
@@ -216,6 +218,21 @@ def test_failed_edit_falls_back_to_a_new_post(caplog):
     assert len(client.uploads) == 1
     assert "decision=update_failed kind=reply error=message_not_found" in caplog.text
     assert "decision=posted kind=reply" in caplog.text
+
+
+def test_refused_blocks_fall_back_to_the_text_alone(caplog):
+    """If Slack refuses the blocks, the reply still comes, as plain text."""
+    client = FakeClient(
+        update_errors=[slack_api_error("invalid_blocks")],
+        errors=[None, slack_api_error("invalid_blocks")],
+    )
+    with caplog.at_level("INFO", logger="ask_data_bot"):
+        ask(client)
+    assert client.posts[0]["text"] == WORKING_ON_IT
+    assert "Revenue: $1,234.00" in client.posts[1]["text"]
+    assert client.posts[1]["blocks"] is None
+    assert len(client.uploads) == 1
+    assert "decision=post_failed kind=reply error=invalid_blocks" in caplog.text
 
 
 def test_no_query_when_the_answer_failed(caplog):

@@ -43,8 +43,13 @@ def to_blocks(text: str) -> list[dict]:
     in_code = False
     for line in text.split("\n"):
         for piece in split_line(line, limit):
-            if lines and length + 1 + len(piece) > limit:
-                if in_code:
+            # A fence that closes the code block always fits: room is kept for it.
+            closes = in_code and piece == FENCE
+            if lines and not closes and length + 1 + len(piece) > limit:
+                if in_code and lines[-1] == FENCE:
+                    # The block opened on the last line: open it in the next section.
+                    lines.pop()
+                elif in_code:
                     lines.append(FENCE)
                 sections.append("\n".join(lines))
                 lines = [FENCE] if in_code else []
