@@ -91,8 +91,8 @@ wasn't tested.
 | C8 | As a PM, I ask about a period with no data (for example 2024), and am told there is no data for it. | Built (item 15, "No data for that period."); to check by hand |
 | C9 | As a PM, I ask how many active users we had last month. | Built (item 16, sessions); Q3 to check by hand |
 | C10 | As a PM, I ask for our trial-to-paid conversion rate, counting only trials that have ended. | Built (item 16, trials); Q4 to check by hand |
-| C11 | As an analyst, I ask about subscriptions, plans or churn. | Built for one table (item 16); monthly churn needs payments too (item 17) |
-| C12 | As a marketer, I ask for revenue by region, which needs two tables (a join). | "Not in the bot yet" |
+| C11 | As an analyst, I ask about subscriptions, plans or churn. | Built (item 16), joins since item 17; monthly churn from missed renewals isn't a measure in the table files |
+| C12 | As a marketer, I ask for revenue by region, which needs two tables (a join). | Built (item 17, payments, subscriptions and users); to check by hand |
 | C13 | Every answer says which tables it used and what it assumed, is labelled ✅ (verified lane) or 🔍 "check before sharing" (exploratory lane), and is followed by its query in the thread. | Works for 🔍 and ✅ (item 13) |
 | C14 | As a PM, I see how the bot read my question ("I read this as: …"), so I can tell if it misunderstood me. | Works |
 
@@ -288,5 +288,4 @@ before acceptance, if the user decides to.
 
 ## Gaps between this spec and the build
 
-- One table per question, with no joins.
-- docs/DECISIONS.md still describes the v1 build as it is (no joins). Each entry is updated in the PR that changes that code.
+- docs/DECISIONS.md still describes the v1 build as it is. Each entry is updated in the PR that changes that code.

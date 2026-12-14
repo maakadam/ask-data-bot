@@ -15,44 +15,12 @@ How it's used:
 - When the PR is merged, move the item under Done, with its PR number, in the next PR.
 - Every code PR updates the docs/DECISIONS.md entries its change makes stale, and may touch
   docs/DECISIONS.md, docs/build-assumptions.md and this file.
-- The bot keeps answering end to end after every PR. Until item 17 lands, Triage's code
-  refuses a question on more than one table, with a reason that says so: a temporary rule
-  that item removes (item 16 removed the one for tables the Engine hadn't loaded).
+- The bot keeps answering end to end after every PR.
 
 Open items come first, in build order; finished ones are under Done at the end. Numbers stay
 as given, so 6 and 7 keep theirs. Item 8 (PandasAI in a Docker sandbox) left v1 with
 docs/MVP.md: running without it is an accepted risk (MVP, Engine), and it is the later fix.
 Its number isn't reused.
-
-## 16. The public base tables
-
-- **Branch:** `feature/all-tables`
-- **Goal:** every `public` base table in the index can be asked about.
-  Narrowed in the build (user's choice, 2026-12-14): first every index table but the excluded
-  one; the marts and ml tables are now left out, as outside the assignment's scope (they
-  overlapped with the base tables and caused the Q3 and Q4 misses in the hand check).
-  Widened again (user's choice, 2026-12-14): Triage and the Engine read one file per table,
-  so they can't drift; Q3 was refused because Triage never saw the `active_users` measure
-  the Engine's file defined.
-- **Closes:** "Only payments and users are in the bot" (the "one table per question, with no
-  joins" part is in item 17).
-- **May touch:** `ask_data_bot/engine/` (new schema files, `semantic_layer.py`),
-  `ask_data_bot/triage/` (`V1_VIEWS`, the temporary rule for unloaded tables, the Router
-  prompt), tests. Widened after the failed hand check: `graph.py`, to log the LLM's tables on
-  a refusal (`llm_tables=`), so a refusal in code can be explained from the log. Widened
-  again: `ask_data_bot/knowledge/` (the table files move there from `engine/schemas/`, and
-  the copied `index.yaml` goes).
-- **Out of scope:** joins (item 17), the marts and ml tables.
-- **Done when:**
-  - Hand-written schema files, from the Beam table files, for `public.sessions`,
-    `public.subscriptions` and `public.trials`.
-  - The Engine and Triage take the tables from one file per table in `knowledge/tables/`
-    (summary, measures, columns and the PandasAI schema), not `V1_VIEWS` or `index.yaml`;
-    Triage sees the measures and their definitions. The temporary rule for unloaded tables is gone.
-  - The Router prompt asks for the fewest tables that hold the question.
-  - Offline tests: every v1 table loads, every table file has the keys both sides read, and
-    no marts or ml table reaches Triage or the Engine.
-  - You check by hand in the test channel that questions 3 and 4 get answers.
 
 ## 17. Joins in the Engine
 
@@ -62,7 +30,9 @@ Its number isn't reused.
   `joins` list.
 - **Closes:** "one table per question, with no joins" and the Engine getting "one view".
 - **May touch:** `ask_data_bot/engine/`, `ask_data_bot/triage/` (the temporary rule for
-  several tables), `graph.py`, tests.
+  several tables), `graph.py`, tests. Spelled out in the build: `ask_data_bot/knowledge/tables/`
+  (the `joins` key, and the "Query only this table" rule), the Triage prompt (it sees the
+  joins), and docs/MVP.md's Gaps and its C11 and C12 rows.
 - **Out of scope:** joins not in ai-analyst-start's index.
 - **Done when:**
   - The Engine gets a list of tables and builds one dataframe each; the prompt gives the
@@ -377,3 +347,33 @@ Before the backlog: graph skeleton with real Intake and Output (PR #4).
   - PandasAI is told to answer as a number, text or table, never a chart.
   - An answer still needs at least one checked query that ran.
   - Offline tests cover the cut, the empty result and the NaN.
+
+### 16. The public base tables (PR #23)
+
+- **Branch:** `feature/all-tables`
+- **Goal:** every `public` base table in the index can be asked about.
+  Narrowed in the build (user's choice, 2026-12-14): first every index table but the excluded
+  one; the marts and ml tables are now left out, as outside the assignment's scope (they
+  overlapped with the base tables and caused the Q3 and Q4 misses in the hand check).
+  Widened again (user's choice, 2026-12-14): Triage and the Engine read one file per table,
+  so they can't drift; Q3 was refused because Triage never saw the `active_users` measure
+  the Engine's file defined.
+- **Closes:** "Only payments and users are in the bot" (the "one table per question, with no
+  joins" part is in item 17).
+- **May touch:** `ask_data_bot/engine/` (new schema files, `semantic_layer.py`),
+  `ask_data_bot/triage/` (`V1_VIEWS`, the temporary rule for unloaded tables, the Router
+  prompt), tests. Widened after the failed hand check: `graph.py`, to log the LLM's tables on
+  a refusal (`llm_tables=`), so a refusal in code can be explained from the log. Widened
+  again: `ask_data_bot/knowledge/` (the table files move there from `engine/schemas/`, and
+  the copied `index.yaml` goes).
+- **Out of scope:** joins (item 17), the marts and ml tables.
+- **Done when:**
+  - Hand-written schema files, from the Beam table files, for `public.sessions`,
+    `public.subscriptions` and `public.trials`.
+  - The Engine and Triage take the tables from one file per table in `knowledge/tables/`
+    (summary, measures, columns and the PandasAI schema), not `V1_VIEWS` or `index.yaml`;
+    Triage sees the measures and their definitions. The temporary rule for unloaded tables is gone.
+  - The Router prompt asks for the fewest tables that hold the question.
+  - Offline tests: every v1 table loads, every table file has the keys both sides read, and
+    no marts or ml table reaches Triage or the Engine.
+  - You check by hand in the test channel that questions 3 and 4 get answers.
