@@ -19,6 +19,7 @@ PROJECT_CONTEXT.md, docs/MVP.md and docs/DECISIONS.md are the only sources for t
 - Connect to the database only with the read-only role. Never write code that changes data.
 - No personal data in test fixtures, logs or commits. Use aggregates or made-up data.
 - Never commit datasets, query results or large data files. Delete temporary files.
+  Exception: eval runs in `eval/runs/` (aggregate answers), after a check for personal data.
 - Keep secrets and tokens in env vars only (see .env.example). Never read or print .env.
 - Slack: use only the test channel.
 

@@ -21,6 +21,26 @@ as given, so 6 and 7 keep theirs. Item 8 (PandasAI in a Docker sandbox) left v1 
 docs/MVP.md: running without it is an accepted risk (MVP, Engine), and it is the later fix.
 Its number isn't reused.
 
+## 22. Eval set
+
+- **Goal:** an honest score for the bot and one clear fix, with the course's eval kit
+  (`Future-Proof-DS/slackbot-eval`) copied into `eval/`. Three steps, one PR each:
+  1. `feature/eval-kit`: the kit in `eval/`, `ask_bot()` in `eval/connect.py` calls the bot's
+     graph directly (no Slack); no live calls.
+  2. `docs/eval-ground-truth`: 15 own questions next to the 5 starters (the five in
+     tests/test-questions.md first), expected answers worked out with SQL on the data, not from
+     the bot; a baseline run.
+  3. `fix/…`: the failure that matters most, fixed in a general way (no note for one
+     question); a re-run and a short note on what failed, why, and which questions moved.
+- **May touch:** `eval/`, `ask_data_bot/main.py` (step 1), the code the fix needs (step 3),
+  tests, docs.
+- **Out of scope:** LangSmith or any outside tracing; LLM-graded checks; new dependencies.
+- **Done when:**
+  - `poetry run python eval/run_eval.py` runs all 20 questions, and importing `eval/connect.py`
+    starts nothing.
+  - Baseline and after-fix runs are in `eval/runs/`, checked for personal data.
+  - The fix and its note are in its PR and in docs/DECISIONS.md.
+
 ## 19. Block Kit replies (stretch, optional)
 
 - **Branch:** `feature/block-kit`

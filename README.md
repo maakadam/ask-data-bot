@@ -60,6 +60,9 @@ poetry run ruff check .
 
 The tests run offline, with fakes for Slack, the LLM and the database.
 
+The eval (live: it asks the LLM and the database) scores the bot on labelled questions;
+see [eval/README.md](eval/README.md).
+
 ## Docs
 
 - [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md): the full design and architecture.
