@@ -1,7 +1,8 @@
 """The verified lane: three stored metrics, each one fixed SQL query.
 
 Hand-written and checked, so no LLM or SQL guardrail here; only the metric ID
-reaches this module. The dates follow ``ANALYSIS_DATE`` (a test checks them).
+reaches this module. The dates are written into the queries to match
+``ANALYSIS_DATE``; a test checks them.
 """
 
 import math

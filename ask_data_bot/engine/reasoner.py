@@ -56,7 +56,11 @@ class GuardedAgent(Agent):
         self.last_result: pd.DataFrame | None = None
 
     def execute_code(self, code: str) -> dict:
-        """Run the generated code, with a fresh query list (the code isn't checked)."""
+        """Run the generated code with a fresh query list.
+
+        So a failed try's queries don't count. Only the queries are checked,
+        not the code.
+        """
         self.queries = []
         self.last_result = None
         return super().execute_code(code)
@@ -64,7 +68,8 @@ class GuardedAgent(Agent):
     def _execute_sql_query(self, query: str) -> pd.DataFrame:
         """Check the query against the guardrails, then run it.
 
-        Overrides a private method of pandasai 3.0.0 (pinned).
+        Overrides a private method of pandasai 3.0.0 (pinned), where every
+        ``execute_sql_query`` call from the generated code lands.
         """
         check_sql(
             query, self.table_names, self.id_columns, self.time_columns, self.join_keys

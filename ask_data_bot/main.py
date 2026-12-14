@@ -1,6 +1,7 @@
 """Entry point: ``poetry run python -m ask_data_bot.main`` starts the bot.
 
-All settings come from env vars (see .env.example).
+Secrets, the channel allowlist and the read-only database role come from env
+vars (see .env.example).
 """
 
 import logging

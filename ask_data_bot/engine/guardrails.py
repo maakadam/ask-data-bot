@@ -1,5 +1,10 @@
 """Engine guardrails: every query PandasAI writes is checked before it runs.
 
+A query must be one SELECT on the tables Triage named, joined only on the
+keys in their table files. It returns only aggregates, shows ID columns only
+counted, doesn't group by a raw timestamp and doesn't read today's date. WITH,
+window functions and any other function are allowed.
+
 Simple brakes against the LLM's own mistakes, not hardening against an
 attacker (docs/MVP.md, Engine); the read-only database role is the backstop.
 """
@@ -214,11 +219,13 @@ def check_sql(
     table_names : set of str
         The tables Triage named, in lower case (WITH parts are allowed too).
     id_columns : set of str
-        ID columns, in lower case: only counted in the output.
+        ID columns, in lower case: only counted in the output, free in WHERE,
+        JOIN and inner queries.
     time_columns : set of str
         Timestamp columns, in lower case: never a raw GROUP BY key.
     join_keys : set of frozenset of str, optional
-        Allowed joins, each a pair of ``table.column`` in lower case.
+        Allowed joins, each a pair of ``table.column`` in PandasAI's bare
+        names and lower case (``payments.subscription_id``).
 
     Raises
     ------
