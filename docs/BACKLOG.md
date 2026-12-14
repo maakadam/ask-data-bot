@@ -22,30 +22,6 @@ as given, so 6 and 7 keep theirs. Item 8 (PandasAI in a Docker sandbox) left v1 
 docs/MVP.md: running without it is an accepted risk (MVP, Engine), and it is the later fix.
 Its number isn't reused.
 
-## 17. Joins in the Engine
-
-- **Branch:** `feature/engine-joins`
-- **Goal:** a question can use several tables: the agent gets one dataframe per table Triage
-  named, and the join keys, written into the table files from ai-analyst-start's index
-  `joins` list.
-- **Closes:** "one table per question, with no joins" and the Engine getting "one view".
-- **May touch:** `ask_data_bot/engine/`, `ask_data_bot/triage/` (the temporary rule for
-  several tables), `graph.py`, tests. Spelled out in the build: `ask_data_bot/knowledge/tables/`
-  (the `joins` key, and the "Query only this table" rule), the Triage prompt (it sees the
-  joins), and docs/MVP.md's Gaps and its C11 and C12 rows. Widened in review: the
-  guardrail checks the join keys too (a cross join or a join on other columns gave wrong
-  numbers), so MVP.md's guardrail list gains that rule.
-  Hand check moved to Acceptance (user's choice, 2026-12-14).
-- **Out of scope:** joins not in ai-analyst-start's index.
-- **Done when:**
-  - The Engine gets a list of tables and builds one dataframe each; the prompt gives the
-    joins between them, from the table files.
-  - The guardrail accepts a join over the tables Triage named and nothing else.
-  - The temporary rule for several tables is gone.
-  - Offline tests cover a two- and a three-table question with a fake PandasAI.
-  - You check by hand in the test channel that revenue by region gets an answer (payments,
-    subscriptions and users).
-
 ## 18. Grader access
 
 - **Branch:** `docs/grader-access`
@@ -380,3 +356,27 @@ Before the backlog: graph skeleton with real Intake and Output (PR #4).
   - Offline tests: every v1 table loads, every table file has the keys both sides read, and
     no marts or ml table reaches Triage or the Engine.
   - You check by hand in the test channel that questions 3 and 4 get answers.
+
+### 17. Joins in the Engine (PR #24)
+
+- **Branch:** `feature/engine-joins`
+- **Goal:** a question can use several tables: the agent gets one dataframe per table Triage
+  named, and the join keys, written into the table files from ai-analyst-start's index
+  `joins` list.
+- **Closes:** "one table per question, with no joins" and the Engine getting "one view".
+- **May touch:** `ask_data_bot/engine/`, `ask_data_bot/triage/` (the temporary rule for
+  several tables), `graph.py`, tests. Spelled out in the build: `ask_data_bot/knowledge/tables/`
+  (the `joins` key, and the "Query only this table" rule), the Triage prompt (it sees the
+  joins), and docs/MVP.md's Gaps and its C11 and C12 rows. Widened in review: the
+  guardrail checks the join keys too (a cross join or a join on other columns gave wrong
+  numbers), so MVP.md's guardrail list gains that rule.
+  Hand check moved to Acceptance (user's choice, 2026-12-14).
+- **Out of scope:** joins not in ai-analyst-start's index.
+- **Done when:**
+  - The Engine gets a list of tables and builds one dataframe each; the prompt gives the
+    joins between them, from the table files.
+  - The guardrail accepts a join over the tables Triage named and nothing else.
+  - The temporary rule for several tables is gone.
+  - Offline tests cover a two- and a three-table question with a fake PandasAI.
+  - You check by hand in the test channel that revenue by region gets an answer (payments,
+    subscriptions and users).
