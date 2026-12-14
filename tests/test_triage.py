@@ -16,7 +16,6 @@ from ask_data_bot.triage.index import (
     load_tables,
 )
 from ask_data_bot.triage.router import (
-    REASON_SEVERAL_TABLES,
     RouterReply,
     UnknownTablesError,
     build_prompt,
@@ -194,6 +193,42 @@ def test_describe_tables_lists_every_table():
     assert "- public.sessions: Active users." in lines
     # One unindented line per table; the measure and column lines are indented.
     assert len([line for line in lines if line.startswith("- ")]) == len(TABLES)
+
+
+def test_describe_tables_lists_the_joins_last():
+    table = {
+        **TABLES[0],
+        "joins": [
+            {
+                "column": "subscription_id",
+                "to": "public.subscriptions.subscription_id",
+                "kind": "many_to_one",
+            }
+        ],
+    }
+    assert describe_tables([table]).endswith(
+        "  Columns:\n"
+        "  - amount_usd: A column.\n"
+        "  Joins:\n"
+        "  - subscription_id → public.subscriptions.subscription_id"
+    )
+
+
+def test_prompt_shows_every_join_of_the_table_files():
+    # Item 17: Triage sees how tables connect, so for revenue by region it
+    # names subscriptions too, the table between payments and users.
+    tables = build_prompt(load_tables()).split("<tables>")[1].split("</tables>")[0]
+    payments = tables.split("- public.payments:")[1].split("\n- public.")[0]
+    assert payments.endswith(
+        "  Joins:\n  - subscription_id → public.subscriptions.subscription_id"
+    )
+    subscriptions = tables.split("- public.subscriptions:")[1].split("\n- public.")[0]
+    assert "  - user_id → public.users.user_id" in subscriptions
+    users = tables.split("- public.users:")[1]
+    assert "Joins:" not in users
+    rules = " ".join(build_prompt(TABLES).split("# Rules")[1].split("# Verified")[0].split())
+    assert "Tables combine only through the joins listed under them" in rules
+    assert "also list the tables whose joins connect them" in rules
 
 
 def test_describe_tables_lists_the_measures_then_the_columns():
@@ -485,15 +520,12 @@ def test_repeated_table_counts_once():
     "tables",
     [
         ["public.payments", "public.users"],
-        ["public.payments", "public.sessions"],
+        ["public.payments", "public.sessions", "public.users"],
     ],
 )
-def test_several_tables_are_refused_for_now(tables):
-    assert check(tables=tables) == ("refuse", [], REASON_SEVERAL_TABLES)
-
-
-def test_temporary_reason_names_no_table():
-    assert not TABLE_NAME.search(REASON_SEVERAL_TABLES)
+def test_several_tables_are_answered_in_the_llms_order(tables):
+    # Item 17: the temporary rule is gone; the Engine joins them.
+    assert check(tables=tables) == ("exploratory", tables, "")
 
 
 @pytest.mark.parametrize(
@@ -573,14 +605,14 @@ def test_a_metric_with_an_exploratory_route_is_ignored():
     assert result == ""
 
 
-def test_verified_with_two_tables_is_refused_for_now():
-    # The temporary rule comes first, as for any answer.
-    result = check(
+def test_verified_with_two_tables_goes_exploratory():
+    # A stored metric runs on exactly its own table.
+    result = metric_of(
         tables=["public.payments", "public.users"],
         route="verified",
         metric="total_revenue",
     )
-    assert result == ("refuse", [], REASON_SEVERAL_TABLES)
+    assert result == ""
 
 
 def test_verified_with_a_missing_part_is_refused():
@@ -697,12 +729,12 @@ def test_answer_with_a_missing_part_hands_on_only_the_reason():
 def test_code_refusal_hands_on_the_llm_tables_as_given():
     # Item 16 hand check: a refusal in code must be explainable from the log,
     # so the names the LLM gave go on.
+    # The code refuses an answer with a missing part.
     names = ["public.trials", "public.users"]
-    llm = FakeLLM(reply(names))
-    decision = make_router(llm, load_tables())("Trial conversion by country?")
+    llm = FakeLLM(reply(names, missing=["marketing channel"]))
+    decision = make_router(llm, load_tables())("Trial conversion by channel?")
     assert decision["route"] == "refuse"
     assert decision["tables"] == []
-    assert decision["reason"] == REASON_SEVERAL_TABLES
     assert decision["llm_tables"] == names
 
 
@@ -761,13 +793,27 @@ def test_flow_refusals_with_the_router():
     assert text == "We don't have that data: no channel data."
 
 
+def test_flow_answers_on_several_tables():
+    # Item 17: revenue by region names payments, subscriptions and users.
+    names = ["public.payments", "public.subscriptions", "public.users"]
+    graph = make_graph(
+        make_router(FakeLLM(reply(names)), load_tables()),
+        fake_engine,
+        fake_metrics,
+        {CHANNEL},
+    )
+    text = answer(graph, make_event("<@U000BOT> Revenue by region last month?"))
+    assert text.startswith("🔍")
+    assert "`public.payments`, `public.subscriptions`, `public.users`" in text
+
+
 def test_flow_logs_the_llm_tables_of_a_code_refusal(caplog):
-    llm = FakeLLM(reply(["public.trials", "public.users"]))
+    llm = FakeLLM(reply(["public.trials", "public.users"], missing=["channel"]))
     graph = make_graph(
         make_router(llm, load_tables()), fake_engine, fake_metrics, {CHANNEL}
     )
     with caplog.at_level(logging.INFO, logger="ask_data_bot"):
-        answer(graph, make_event("<@U000BOT> Trial conversion by country?"))
+        answer(graph, make_event("<@U000BOT> Trial conversion by channel?"))
     lines = [r.getMessage() for r in caplog.records if "step=triage" in r.getMessage()]
     assert len(lines) == 1
     assert "decision=refuse tables=-" in lines[0]
