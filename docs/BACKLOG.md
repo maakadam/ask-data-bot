@@ -23,6 +23,42 @@ as given, so 6 and 7 keep theirs. Item 8 (PandasAI in a Docker sandbox) left v1 
 docs/MVP.md: running without it is an accepted risk (MVP, Engine), and it is the later fix.
 Its number isn't reused.
 
+## 21. Make the repo lean
+
+- **Branches:** one per step below, each its own PR: `refactor/lean-docstrings`,
+  `refactor/lean-code`, `refactor/lean-tests`, `docs/lean-docs`. The order may change, and a step
+  may be dropped.
+- **Goal:** a smaller repo that is easier to read and explain, with the same v1 behaviour.
+  Compared with other capstone repos, this one is large. Measured on 2026-12-14:
+  - App code (`ask_data_bot/*.py`): about 1,880 lines, about 900 of them docstrings or
+    comments. The biggest modules: `graph.py` 353, `engine/reasoner.py` 350,
+    `engine/guardrails.py` 344, `output/formatter.py` 341, `triage/router.py` 262.
+  - Tests: about 2,950 lines (308 tests), 1.6 times the code.
+  - Docs (`docs/`, PROJECT_CONTEXT.md, README.md, AGENTS.md): about 860 lines. MVP.md (292)
+    repeats parts of PROJECT_CONTEXT.md and DECISIONS.md.
+- **Steps:**
+  1. `refactor/lean-docstrings`: a one-line docstring on small helpers, NumPy form only on the
+     entry points (`make_graph`, `make_engine`, `check_sql`, `check_route`, `format_answer` and
+     the like). Comments that tell history ("review finding", "since PR #…", "item 10") go.
+     No logic change.
+  2. `refactor/lean-code`: drop backstops for cases the code already rules out (for example the
+     Engine's no-tables check, the graph re-checking a Triage decision `check_route` already
+     checked, the Engine's blank-result check) and fold helpers used once where that reads more
+     simply. Each candidate is checked against the guardrails before it goes.
+  3. `refactor/lean-tests`: tests that check the same rule many times become one parametrized
+     test. Keep one test per rule, the offline smoke test and the five test questions.
+  4. `docs/lean-docs`: fold or move build-process notes (`docs/build-assumptions.md`,
+     `tests/triage-manual-log.md`) and cut what MVP.md repeats from PROJECT_CONTEXT.md, if you
+     want to. README.md stays the entry point.
+- **May touch:** `ask_data_bot/`, `tests/`, `docs/`, PROJECT_CONTEXT.md, README.md.
+- **Out of scope:** any change to what the bot answers or refuses, to the guardrails in
+  PROJECT_CONTEXT.md and docs/MVP.md, to the prompts or the table files; moving modules
+  between packages; new dependencies.
+- **Done when (each step):**
+  - `poetry run pytest -q` passes and `poetry run ruff check .` is clean; the offline smoke test
+    and the five test questions' tests still pass, unchanged in what they check.
+  - The PR body gives the line counts before and after.
+
 ## 19. Block Kit replies (stretch, optional)
 
 - **Branch:** `feature/block-kit`
