@@ -1,10 +1,6 @@
-"""The v1 tables: one file per table, read by both Triage and the Engine.
+"""The v1 tables: one file each in ``knowledge/tables/``, for Triage and the Engine.
 
-Each file in ``knowledge/tables/`` holds all we know about one table (see its
-README.md): the summary, measures and columns Triage matches on, and the
-PandasAI schema the Engine queries with. The files in the folder are the v1
-tables. Read here rather than in engine/semantic_layer.py, which imports this
-module and PandasAI.
+Read here, not in engine/semantic_layer.py, so Triage doesn't load PandasAI.
 """
 
 from pathlib import Path
@@ -14,24 +10,12 @@ import yaml
 TABLES_DIR = Path(__file__).parent.parent / "knowledge" / "tables"
 
 # Matching notes the table files can't carry, one line per known trap found in
-# testing. Empty for now: the churn note went with item 10 (docs/MVP.md, Triage).
+# testing. Empty for now.
 V1_NOTES: tuple[str, ...] = ()
 
 
 def load_tables(tables_dir: Path = TABLES_DIR) -> list[dict]:
-    """Read the v1 tables: one per file, in file-name order.
-
-    Parameters
-    ----------
-    tables_dir : pathlib.Path, optional
-        The folder of table files. Defaults to ``knowledge/tables``.
-
-    Returns
-    -------
-    list of dict
-        One dict per table file, as written, with at least ``table``,
-        ``summary``, ``measures`` and ``columns``.
-    """
+    """Read the v1 tables, one dict per file, in file-name order."""
     tables = []
     for path in sorted(tables_dir.glob("*.yaml")):
         with open(path, encoding="utf-8") as file:
@@ -45,26 +29,7 @@ def one_line(text: str) -> str:
 
 
 def describe_tables(tables: list[dict]) -> str:
-    """List every table for the Router prompt, with its measures and columns.
-
-    Each table gets one line, then one indented line per measure (with its
-    definition, the Engine's own), per column and per join from it, so the
-    LLM can see what data the table holds and which tables connect.
-
-    Parameters
-    ----------
-    tables : list of dict
-        The tables from ``load_tables``.
-
-    Returns
-    -------
-    str
-        Lines of the form ``- schema.table: summary``, each table followed by
-        ``  Measures:``, lines of the form ``  - measure: definition``,
-        ``  Columns:``, lines of the form ``  - column: description``, and for
-        a table with joins ``  Joins:`` and lines of the form
-        ``  - column → schema.table.column``.
-    """
+    """List every table for the Router prompt: summary, measures, columns, joins."""
     lines = []
     for table in tables:
         lines.append(f"- {table['table']}: {one_line(table['summary'])}")

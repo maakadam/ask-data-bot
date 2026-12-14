@@ -1,13 +1,7 @@
 """The verified lane: three stored metrics, each one fixed SQL query.
 
-The queries are ours, written by hand and checked against the database, so
-there is no LLM and no SQL guardrail here (docs/MVP.md, Metrics). Only the
-metric ID reaches this module, never the question text. The database comes in
-as a function, so tests pass a fake and this module never loads PandasAI.
-
-The dates are written into the queries, from the analysis date in
-``config.py`` (data up to 2026-09-24, last complete month August 2026). A test
-checks that they still match it.
+Hand-written and checked, so no LLM or SQL guardrail here; only the metric ID
+reaches this module. The dates follow ``ANALYSIS_DATE`` (a test checks them).
 """
 
 import math
@@ -60,17 +54,14 @@ def make_metrics(run_query: RunQuery):
 
     Parameters
     ----------
-    run_query : callable
-        Takes the metric's table and its SQL, and returns a DataFrame. In the
-        bot it runs on the read-only role through the Engine's connection;
-        tests pass a fake.
+    run_query : RunQuery
+        Table and SQL → DataFrame, on the read-only role. Tests pass a fake.
 
     Returns
     -------
     callable
-        Takes a metric ID and returns an ``EngineResult`` labelled ✅. It
-        raises for an unknown ID or a failed database call; the graph turns
-        that into the couldn't-answer reply.
+        ``metrics(metric_id) -> EngineResult`` labelled ✅. It raises for an
+        unknown ID or a failed database call.
     """
 
     def metrics(metric_id: str) -> EngineResult:
