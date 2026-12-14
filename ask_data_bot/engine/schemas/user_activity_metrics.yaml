@@ -15,7 +15,7 @@ description: |
   Measures (use these definitions):
   - avg_dau = AVG(dau) of the days in the period: average daily active users.
   - avg_stickiness = AVG(dau::numeric / mau) of the days in the period.
-  - period_end_mau = mau on the last day of the period: the rolling 30-day active base then. Never sum or average mau across days.
+  - period_end_mau = MAX(mau) FILTER (WHERE date = the last day of the period): the rolling 30-day active base then. Never sum or average mau across days.
   Rules:
   - A period includes its start and excludes its end: date >= start AND date < end.
   - Query only this table, and return only aggregates, never single rows. WITH and window functions are fine.

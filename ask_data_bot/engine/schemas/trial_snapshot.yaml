@@ -12,7 +12,7 @@
 name: trial_snapshot_latest
 
 description: |
-  The newest snapshot of ml.trial_snapshot: one row per ended trial with its first three days of activity and whether it converted (snapshot 2026-09-24, 1,516 trials started 2026-08-01 to 2026-09-09). Use it for conversion by early activity, region or device. For the overall trial conversion rate, or anything past day 3, use public.trials.
+  The newest snapshot of the trial training set: one row per ended trial with its first three days of activity and whether it converted (snapshot 2026-09-24, 1,516 trials started 2026-08-01 to 2026-09-09). Use it for conversion by early activity, region or device. For the overall trial conversion rate, or anything past day 3, use public.trials.
   Measures (use these definitions):
   - snapshot_trials = COUNT(trial_id): trials in the snapshot.
   - snapshot_converted_trials = SUM(converted): trials that converted.

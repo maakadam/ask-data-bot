@@ -12,7 +12,7 @@
 name: churn_snapshot_latest
 
 description: |
-  The newest snapshot of ml.churn_snapshot: one row per user with an active paid subscription on the snapshot date (2026-04-30, 7,690 subscribers), with activity and payment features and whether the subscription ended in the next 90 days. Use it for 90-day churn by plan, region, device, tenure or activity. For monthly churn rates use public.payments instead.
+  The newest snapshot of the churn training set: one row per user with an active paid subscription on the snapshot date (2026-04-30, 7,690 subscribers), with activity and payment features and whether the subscription ended in the next 90 days. Use it for 90-day churn by plan, region, device, tenure or activity. For monthly churn rates use public.payments instead.
   Measures (use these definitions):
   - snapshot_subscribers = COUNT(user_id): active paid subscribers on the snapshot date.
   - snapshot_churned_90d = SUM(churned_within_90d): subscribers whose subscription ended within 90 days.

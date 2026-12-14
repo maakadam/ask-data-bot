@@ -3,9 +3,16 @@
 Offline: the datasets are built, but nothing connects to the database.
 """
 
-from ask_data_bot.engine.guardrails import check_sql
+import re
+from datetime import timedelta
+
+import pytest
+
+from ask_data_bot.config import ANALYSIS_DATE
+from ask_data_bot.engine.guardrails import GuardrailError, check_sql
 from ask_data_bot.engine.semantic_layer import load_datasets
 from ask_data_bot.triage.index import load_index
+from ask_data_bot.triage.router import LATEST_VIEWS
 
 PAYMENTS = {"payments", "public.payments"}
 
@@ -88,7 +95,8 @@ def test_snapshots_read_their_latest_views():
         latest = view.split(".")[1] + "_latest"
         # Bare name: the search_path set in main.py finds it in ml.
         assert dataset["df"].schema.source.table == latest
-        assert dataset["table_names"] == {latest, view, f"ml.{latest}"}
+        # Not the base table, which keeps every snapshot (review finding).
+        assert dataset["table_names"] == {latest, f"ml.{latest}"}
 
 
 def test_every_schema_names_its_ids_and_sets_no_schema_in_the_source():
@@ -98,6 +106,42 @@ def test_every_schema_names_its_ids_and_sets_no_schema_in_the_source():
         # Every table but the daily marts table has user or event IDs.
         if view != "marts.user_activity_metrics":
             assert dataset["id_columns"], view
+
+
+def test_latest_views_match_the_triage_map():
+    # Triage maps a _latest name to its index table; the Engine reads that
+    # table through the view in its schema file. Both must name the same views.
+    from_files = {
+        f"{view.split('.')[0]}.{dataset['df'].schema.source.table}": view
+        for view, dataset in load_datasets(FAKE_CONNECTION).items()
+        if dataset["df"].schema.source.table != view.split(".")[1]
+    }
+    assert from_files == LATEST_VIEWS
+
+
+def test_dates_in_the_schema_rules_are_the_analysis_date():
+    # The schema files write the day after the analysis date as a literal
+    # (sessions, subscriptions, trials). Catches a move of ANALYSIS_DATE.
+    day_after = (ANALYSIS_DATE + timedelta(days=1)).isoformat()
+    found = 0
+    for dataset in load_datasets(FAKE_CONNECTION).values():
+        for literal in re.findall(
+            r"DATE '([0-9-]+)'", dataset["df"].schema.description
+        ):
+            assert literal == day_after
+            found += 1
+    assert found, "no date literal found: the test would check nothing"
+
+
+def test_snapshot_base_table_is_blocked():
+    dataset = load_datasets(FAKE_CONNECTION)["ml.churn_snapshot"]
+    with pytest.raises(GuardrailError):
+        check_sql(
+            "SELECT plan, AVG(churned_within_90d) FROM ml.churn_snapshot GROUP BY plan",
+            dataset["table_names"],
+            dataset["id_columns"],
+            dataset["time_columns"],
+        )
 
 
 def test_latest_names_pass_the_guardrail():

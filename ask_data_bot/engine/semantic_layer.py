@@ -1,9 +1,10 @@
 """The semantic layer for the Engine: one PandasAI dataset per index table.
 
 Each table in the knowledge index has a PandasAI v3 schema file in
-``engine/schemas/``, written by hand for v1. The files hold no connection: the read-only login is added here, from
-env vars, and stays in memory. ``pai.create`` is not used: it would write the
-schema, password included, to disk.
+``engine/schemas/``, written by hand for v1. The files hold no connection: the
+read-only login is added here, from env vars, and stays in memory.
+``pai.create`` is not used: it would write the schema, password included, to
+disk.
 """
 
 from pathlib import Path
@@ -23,8 +24,9 @@ class EngineDataset(TypedDict):
     """One index table, ready for the Engine.
 
     ``df`` is the PandasAI dataframe (or a fake in tests). ``table_names`` are
-    the names a query may use for the table: PandasAI's dataset name, the
-    index name and, for the ml snapshots, the ``_latest`` view's full name.
+    the names a query may use for the table: PandasAI's dataset name and the
+    full name of its source (the index name, or for the ml snapshots their
+    ``_latest`` view).
     ``id_columns`` are the ID columns, which a query may only count in its
     output. ``time_columns`` are the timestamp columns, which a query may not
     group by raw.
@@ -89,11 +91,11 @@ def load_datasets(connection: dict) -> dict[str, EngineDataset]:
         datasets[view] = {
             "view": view,
             "df": df,
-            # The ml snapshots are read through their _latest views (the
-            # source table), which the index tells the LLM to use.
+            # The source table with its schema: the index name, except for
+            # the ml snapshots, read only through their _latest views. Their
+            # base tables keep every snapshot, so a query may not name them.
             "table_names": {
                 schema.name,
-                view,
                 f"{view.split('.')[0]}.{schema.source.table}",
             },
             "id_columns": {c["name"] for c in data["columns"] if c.get("role") == "id"},
