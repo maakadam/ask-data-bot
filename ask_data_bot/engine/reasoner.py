@@ -9,6 +9,7 @@ from datetime import timedelta
 
 import pandas as pd
 import pandasai as pai
+import sqlglot
 from pandasai import Agent
 from pandasai.core.response import (
     DataFrameResponse,
@@ -17,6 +18,7 @@ from pandasai.core.response import (
     StringResponse,
 )
 from pandasai_litellm.litellm import LiteLLM
+from sqlglot import exp
 
 from ask_data_bot.config import ANALYSIS_DATE, last_complete_month
 from ask_data_bot.engine.guardrails import (
@@ -169,6 +171,17 @@ def with_connecting_tables(
         path = join_path(table, set(linked), neighbours)
         linked += [name for name in path or [table] if name not in linked]
     return list(tables) + [name for name in linked if name not in tables]
+
+
+def queried_names(queries: list[str]) -> set[str]:
+    """Return the bare table names the queries read, in lower case."""
+    return {
+        table.name.lower()
+        for query in queries
+        for statement in sqlglot.parse(query)
+        if statement
+        for table in statement.find_all(exp.Table)
+    }
 
 
 def join_keys(datasets: list[EngineDataset]) -> set[frozenset[str]]:
@@ -341,7 +354,13 @@ def make_engine(datasets: dict[str, EngineDataset], agent_factory=GuardedAgent):
             "label": "🔍",
             "result": "" if result is None else result,
             "query": query,
-            "tables": list(tables),
+            # Triage's tables, and an added one only if a query read it.
+            "tables": named
+            + [
+                table
+                for table in tables[len(named) :]
+                if datasets[table]["name"] in queried_names(agent.queries)
+            ],
             # The analysis date is in the answer's footer, not an assumption.
             "assumptions": [],
             "log": log,

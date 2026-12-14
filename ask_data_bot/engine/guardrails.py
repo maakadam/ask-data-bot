@@ -22,7 +22,7 @@ class GuardrailError(Exception):
     ``rule`` names the broken rule in one word, for the log.
     """
 
-    def __init__(self, message: str, rule: str):
+    def __init__(self, message: str, rule: str = "other"):
         super().__init__(message)
         self.rule = rule
 
@@ -216,10 +216,18 @@ def without_comments(sql: str) -> str:
 
     PandasAI 3.0.0 refuses any query with a comment as malicious: its keyword
     check matches ``--`` and ``/* */``. The LLM often explains its filters in
-    comments, and a retry doesn't learn why it was refused.
+    comments, and a retry doesn't learn why it was refused. A query without
+    either is returned as it is. Otherwise it's read as PandasAI reads it (no
+    dialect), so only the comments change, not the functions.
     """
-    query = sqlglot.parse_one(sql, read="postgres")
-    return query.sql(dialect="postgres", comments=False, pretty=True)
+    if "--" not in sql and "/*" not in sql:
+        return sql
+    statements = [
+        statement
+        for statement in sqlglot.parse(sql)
+        if statement and not isinstance(statement, exp.Semicolon)
+    ]
+    return statements[0].sql(dialect="postgres", comments=False, pretty=True)
 
 
 def check_sql(
@@ -252,7 +260,12 @@ def check_sql(
         If the query breaks a rule.
     """
     try:
-        statements = [s for s in sqlglot.parse(sql, read="postgres") if s]
+        # A comment after the last ";" parses as a statement of its own.
+        statements = [
+            s
+            for s in sqlglot.parse(sql, read="postgres")
+            if s and not isinstance(s, exp.Semicolon)
+        ]
     except sqlglot.errors.ParseError as error:
         raise GuardrailError("The query could not be parsed.", "parse") from error
     if len(statements) != 1:

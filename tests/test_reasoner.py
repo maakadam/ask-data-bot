@@ -704,7 +704,12 @@ def test_with_connecting_tables_leaves_a_table_no_join_reaches():
 
 def test_engine_adds_the_connecting_table_and_its_joins():
     # Revenue by region named without subscriptions: the Engine adds it.
-    engine, _, agent = make_fake_engine(NumberResponse(1234.0))
+    join = (
+        "SELECT SUM(p.amount_usd) FROM payments p "
+        "JOIN subscriptions s ON s.subscription_id = p.subscription_id "
+        "JOIN users u ON u.user_id = s.user_id WHERE u.country = 'US'"
+    )
+    engine, _, agent = make_fake_engine(NumberResponse(1234.0), queries=(join,))
 
     outcome = engine("Revenue from US users.", ["public.payments", "public.users"], [])
 
@@ -751,3 +756,15 @@ def test_engine_question_has_the_general_sql_rules_once():
         "- WITH and window functions are fine.",
     ]
     assert agent.question.count("Return only aggregates") == 1
+
+
+def test_engine_based_on_leaves_out_an_added_table_no_query_read():
+    # Review finding: one query per table never read subscriptions.
+    queries = ("SELECT SUM(amount_usd) FROM payments", "SELECT COUNT(*) FROM users")
+    engine, _, agent = make_fake_engine(NumberResponse(1.0), queries=queries)
+
+    outcome = engine("Revenue and users.", ["public.payments", "public.users"], [])
+
+    assert len(agent.datasets) == 3
+    assert outcome["tables"] == ["public.payments", "public.users"]
+    assert outcome["log"]["added"] == "public.subscriptions"

@@ -1,5 +1,7 @@
 """Tests for the Engine guardrails (check_sql). Offline, made-up queries."""
 
+import copy
+
 import pytest
 
 from ask_data_bot.engine.guardrails import (
@@ -307,3 +309,37 @@ def test_without_comments_keeps_the_query_and_drops_its_comments():
         "('monthly', 'annual') AND ( end_date IS NULL OR end_date >= "
         "CAST('2026-09-25' AS DATE) )"
     )
+
+
+def test_without_comments_leaves_a_query_without_comments_as_it_is():
+    # Review finding: rewriting changed DATE_PART into EXTRACT (numeric).
+    sql = "SELECT AVG(DATE_PART('day', ends_at - started_at)) AS d FROM trials"
+    assert without_comments(sql) == sql
+
+
+def test_without_comments_keeps_the_functions_of_a_commented_query():
+    # Read as PandasAI reads it (no dialect): only the comments go.
+    sql = "SELECT AVG(DATE_PART('day', ends_at - started_at)) AS d FROM trials -- x"
+    assert "DATE_PART('day'" in without_comments(sql)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT SUM(amount_usd) AS revenue FROM payments;\n-- paid only",
+        ";SELECT SUM(amount_usd) AS revenue FROM payments -- all time",
+    ],
+)
+def test_a_stray_semicolon_with_a_comment_passes_and_is_cleaned(sql):
+    # Review findings: a comment after the last ";" counted as a second
+    # statement; a leading ";" crashed the comment step.
+    check_sql(sql, *PAYMENTS_VIEW)
+    cleaned = without_comments(sql)
+    assert " ".join(cleaned.split()) == (
+        "SELECT SUM(amount_usd) AS revenue FROM payments"
+    )
+
+
+def test_guardrail_error_can_be_copied():
+    # Review finding: copy and pickle rebuild an error from its message only.
+    assert copy.copy(GuardrailError("Some message.")).rule == "other"
