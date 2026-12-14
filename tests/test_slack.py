@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 from slack_sdk.errors import SlackApiError
 
-from ask_data_bot.output.formatter import format_working
+from ask_data_bot.output.formatter import WORKING_ON_IT
 from ask_data_bot.slack_app import handle_mention, parse_allowlist
 from tests.test_graph import CHANNEL, build, make_event
 
@@ -63,7 +63,7 @@ def test_answer_posts_working_then_answer_then_query_in_thread():
     """An answered question gets "working on it", the answer, then its query."""
     client = FakeClient()
     handle_mention(build(), make_event("<@U000BOT> what was revenue?"), client)
-    assert client.posts[0]["text"] == format_working()
+    assert client.posts[0]["text"] == WORKING_ON_IT
     assert "Revenue: $1,234.00" in client.posts[1]["text"]
     assert "SELECT" not in client.posts[1]["text"]
     assert client.posts[2]["text"] == (
@@ -88,7 +88,7 @@ def test_refusal_posts_working_then_refusal():
     """A refused question passed Intake, so it gets "working on it" first."""
     client = FakeClient()
     handle_mention(build(), make_event("<@U000BOT> signups by channel?"), client)
-    assert client.posts[0]["text"] == format_working()
+    assert client.posts[0]["text"] == WORKING_ON_IT
     assert client.posts[1]["text"].startswith("We don't have that data")
     assert len(client.posts) == 2
 
@@ -149,7 +149,7 @@ def test_no_query_post_when_the_answer_post_failed(caplog):
     client = FailAnswerClient()
     with caplog.at_level("INFO", logger="ask_data_bot"):
         handle_mention(build(), make_event("<@U000BOT> what was revenue?"), client)
-    assert [post["text"] for post in client.posts] == [format_working()]
+    assert [post["text"] for post in client.posts] == [WORKING_ON_IT]
     assert "kind=query" not in caplog.text
 
 
@@ -157,7 +157,7 @@ def test_graph_error_after_intake_gets_couldnt_answer():
     """If the graph fails after "working on it", the thread still gets a reply."""
     client = FakeClient()
     handle_mention(BrokenGraph(), make_event("<@U000BOT> what was revenue?"), client)
-    assert client.posts[0]["text"] == format_working()
+    assert client.posts[0]["text"] == WORKING_ON_IT
     assert "couldn't answer" in client.posts[1]["text"]
     assert "q000test0001" in client.posts[1]["text"]
 
