@@ -73,3 +73,6 @@ One line each: assumptions not covered by the prompt or docs.
 - Item 17 review: a GROUP BY key and a selected column are the same when their names match and their tables match or one has none (`u.country` and `country`).
 - Item 17: the measures left out in item 16 because they need a join (missed renewals, `trial_day`, churn by country) stay out: the item adds the joins only.
 - Item 17: users' Engine description says it breaks any metric down by region or signup device through the joins (was: signups only, since v1 had no joins).
+- Item 18: the README lists the Slack app setup Socket Mode and `app_mention` need (an app-level token with `connections:write`, bot scopes `app_mentions:read` and `chat:write`); it was set up by hand and never written down before.
+- Item 18: the README calls the bot `@ask-data-bot` in its example and says to use the name it shows in the channel, since the Slack app's display name isn't in the repo.
+- Item 18: graders test only while the owner runs the bot, in a time agreed with them; the README says so instead of promising it is always on.
