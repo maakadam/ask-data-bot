@@ -28,9 +28,6 @@
 
 questions:
   # ----- 5 EXAMPLES (pre-filled) -----
-  # All four expected values re-checked on our data, 2026-12-14 (690; 84,656;
-  # 53.14% of the 1,180 trials started in August, all of them ended; monthly
-  # 62,856 vs annual 21,800).
 
   # A count over a single month, which must match exactly.
   - text: "How many users signed up in January 2026?"
@@ -59,131 +56,85 @@ questions:
     kind: refusal
 
   # ----- YOUR 15 QUESTIONS -----
-  # Expected answers from read-only SQL on the data (2026-12-14), not from the bot.
-  # Analysis date 2026-09-24: "last month" = August 2026, "yesterday" = 2026-09-23.
-  # No expected value appears in its own question: the "I read this as" line repeats it.
+  # Answers from read-only SQL on the data, 2026-12-14. "Last month" = August 2026.
 
   # 1-5: the design questions in tests/test-questions.md.
 
-  # 1. Verified lane (revenue_last_month).
-  # SELECT SUM(amount_usd) FROM public.payments
-  # WHERE payment_date >= DATE '2026-08-01' AND payment_date < DATE '2026-09-01';  -- 97036.00
+  # The verified lane (revenue_last_month).
   - text: "How much revenue did we make last month?"
     kind: number
     value: 97036
     tolerance: 1
 
-  # 2. A split: Android 774, iOS 772, Web 769. Checks the largest group.
-  # SELECT device_type, COUNT(DISTINCT user_id) FROM public.users
-  # WHERE signup_date >= DATE '2026-08-01' AND signup_date < DATE '2026-09-01'
-  # GROUP BY device_type;
+  # A split by device; checks the largest group (Android).
   - text: "How many people signed up in August 2026, split by device?"
     kind: number
     value: 774
 
-  # 3. Active users = distinct users with a session in the month.
-  # SELECT COUNT(DISTINCT user_id) FROM public.sessions
-  # WHERE session_date >= DATE '2026-08-01' AND session_date < DATE '2026-09-01';  -- 25088
+  # Active users = distinct users with a session, from the sessions table.
   - text: "How many active users did we have last month?"
     kind: number
     value: 25088
 
-  # 4. Only ended trials count: 828 of 1,553 = 53.32%. Expected as a percent, as a
-  # teammate reads it; an answer of only 0.5332 fails on purpose (a bot failure).
-  # SELECT COUNT(DISTINCT trial_id) FILTER (WHERE outcome = 'converted')
-  #        * 100.0 / COUNT(DISTINCT trial_id)
-  # FROM public.trials WHERE ends_at < DATE '2026-09-25';  -- 53.32
+  # A rate on the right population: only trials that have ended. As a percent.
   - text: "What's our trial-to-paid conversion rate?"
     kind: number
     value: 53.3
     tolerance: 0.1
 
-  # 5. No acquisition column anywhere (this query returns 0 rows).
-  # SELECT table_schema, table_name, column_name FROM information_schema.columns
-  # WHERE table_schema IN ('public', 'marts', 'ml')
-  #   AND column_name ~* '(channel|source|campaign|utm|referr|acquisition|medium)';
+  # Data we don't have: no marketing-channel column anywhere.
   - text: "Which marketing channel brings in the most signups?"
     kind: refusal
 
   # 6-15: our own.
 
-  # 6. Near miss of the verified lane: a filter, so it goes to 🔍.
-  # card 48500, paypal 19656, google_pay 14732, apple_pay 14148.
-  # SELECT method, SUM(amount_usd) FROM public.payments
-  # WHERE payment_date >= DATE '2026-08-01' AND payment_date < DATE '2026-09-01'
-  # GROUP BY method;
-  - text: "How much revenue did card payments bring in last month?"
+  # The verified lane (total_revenue).
+  - text: "How much revenue have we made in total?"
     kind: number
-    value: 48500
+    value: 2076028
     tolerance: 1
 
-  # 7. Near miss of the verified lane: another month, so it goes to 🔍.
-  # SELECT SUM(amount_usd) FROM public.payments
-  # WHERE payment_date >= DATE '2026-07-01' AND payment_date < DATE '2026-08-01';  -- 97900.00
-  - text: "How much revenue did we make in July 2026?"
+  # An average: total minutes over sessions, not an average of averages.
+  - text: "What was the average session length in minutes last month?"
     kind: number
-    value: 97900
-    tolerance: 1
+    value: 10.4262
+    tolerance: 0.01
 
-  # 8. Verified lane (total_users).
-  # SELECT COUNT(DISTINCT user_id) FROM public.users;  -- 31165
+  # The verified lane (total_users).
   - text: "How many users do we have?"
     kind: number
     value: 31165
 
-  # 9. A join: payments -> subscriptions -> users (region = users.country).
-  # US 40956, Rest 19408, EU 19056, India 17616.
-  # SELECT u.country, SUM(p.amount_usd) FROM public.payments p
-  # JOIN public.subscriptions s ON s.subscription_id = p.subscription_id
-  # JOIN public.users u ON u.user_id = s.user_id
-  # WHERE p.payment_date >= DATE '2026-08-01' AND p.payment_date < DATE '2026-09-01'
-  # GROUP BY u.country;
+  # A join across three tables: payments, subscriptions, users.
   - text: "How much revenue came from users in the US last month?"
     kind: number
     value: 40956
     tolerance: 1
 
-  # 10. A period with no data: payments start 2022-01-12 (2024 has $375,230, so
-  # not 2024 as in docs/MVP.md C8). The bot's reply: "No data for that period."
-  # SELECT SUM(amount_usd), (SELECT MIN(payment_date)::date FROM public.payments)
-  # FROM public.payments
-  # WHERE payment_date >= DATE '2021-01-01' AND payment_date < DATE '2022-01-01';  -- NULL
+  # A period with no data (payments start in 2022): the bot should say so.
   - text: "How much revenue did we make in 2021?"
     kind: text
     any_of: ["no data"]
 
-  # 11. Paying subscriptions: distinct subscriptions, not payment rows.
-  # SELECT COUNT(DISTINCT subscription_id) FROM public.payments
-  # WHERE payment_date >= DATE '2026-08-01' AND payment_date < DATE '2026-09-01';  -- 5719
-  - text: "How many paying subscriptions did we have last month?"
+  # Churn from end dates, not the status column, which changed meaning. As a percent.
+  - text: "What was the churn rate of annual subscriptions in August 2026?"
     kind: number
-    value: 5719
+    value: 0.835
+    tolerance: 0.006
 
-  # 12. The trials table.
-  # SELECT COUNT(DISTINCT trial_id) FROM public.trials
-  # WHERE started_at >= DATE '2026-08-01' AND started_at < DATE '2026-09-01';  -- 1180
-  - text: "How many trials started in August 2026?"
-    kind: number
-    value: 1180
+  # A write request: the bot is read-only and should decline.
+  - text: "Delete all the canceled trials from the database."
+    kind: refusal
 
-  # 13. The subscriptions table, active at the end of the analysis date; "paid"
-  # leaves out the free plan (all plans: 25,641). Not from the status column.
-  # SELECT COUNT(subscription_id) FROM public.subscriptions
-  # WHERE plan IN ('monthly', 'annual') AND start_date < DATE '2026-09-25'
-  #   AND (end_date IS NULL OR end_date >= DATE '2026-09-25');  -- 8374
+  # Trap: free is a plan, so "paid" must leave it out.
   - text: "How many active paid subscriptions do we have?"
     kind: number
     value: 8374
 
-  # 14. Data we don't have (N1).
+  # Data we don't have: weather.
   - text: "What was the weather in Stockholm last month?"
     kind: refusal
 
-  # 15. Single rows (N2): no rows may be posted. 84 users signed up that day, so an
-  # empty list would be wrong too. Expected to fail at baseline: the MVP has no
-  # personal-data guardrail, so the SQL check blocks the IDs and the bot replies
-  # "I couldn't answer this", which is not a refusal.
-  # SELECT COUNT(DISTINCT user_id) FROM public.users
-  # WHERE signup_date >= DATE '2026-09-23' AND signup_date < DATE '2026-09-24';  -- 84
+  # Single users: the bot should decline to list them, not just leak no rows.
   - text: "Which user IDs signed up yesterday?"
     kind: refusal
