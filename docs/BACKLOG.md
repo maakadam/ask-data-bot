@@ -28,7 +28,9 @@ Its number isn't reused.
 - **Goal:** the graders can test the bot themselves, and the docs describe the bot as built.
 - **Closes:** "docs/DECISIONS.md still describes the v1 build as it is": the final check
   after the code items have updated their own entries.
-- **May touch:** README.md, docs/DECISIONS.md, docs/build-assumptions.md.
+- **May touch:** README.md, docs/DECISIONS.md, docs/build-assumptions.md. Widened in the
+  build (user's choice, 2026-12-14): tests/test-questions.md, to drop question 3's rolling
+  30-day MAU from `marts`, which the README points graders to and v1 can't answer.
 - **Out of scope:** hosting, a public URL, HTTP mode.
 - **Done when:**
   - The README says how to run the bot (`poetry run python -m ask_data_bot.main`, Socket
