@@ -24,25 +24,6 @@ as given, so 6 and 7 keep theirs. Item 8 (PandasAI in a Docker sandbox) left v1 
 docs/MVP.md: running without it is an accepted risk (MVP, Engine), and it is the later fix.
 Its number isn't reused.
 
-## 12. One answer template
-
-- **Branch:** `feature/output-template`
-- **Goal:** the lane result has the same fields for both lanes (MVP, Output), and Output has
-  one answer template, laid out as the spec says.
-- **Closes:** "Output assumes every answer is 🔍."
-- **May touch:** `EngineResult` and the state in `graph.py`, `ask_data_bot/output/`,
-  `ask_data_bot/engine/reasoner.py` (sets `label` and `tables`), `slack_app.py` (the second
-  message), tests.
-- **Out of scope:** number formatting (item 7), the Metrics lane (item 13), Block Kit.
-- **Done when:**
-  - The lane result has `ok`, `label`, `result`, `query`, `tables` and `assumptions`; the
-    Engine sets 🔍.
-  - The answer is, top to bottom: the label line, "I read this as: …", the result, "Based
-    on:", the assumptions if any, the footer.
-  - The query follows as a second message in the thread ("Query:" and a code block).
-  - Couldn't answer reads "I couldn't answer this. Try rephrasing, or ask the analytics team."
-  - Offline tests cover the template and the two messages; the smoke test still passes.
-
 ## 7. Number formatting in Output
 
 - **Branch:** `refactor/output-formatting`
@@ -364,3 +345,22 @@ Before the backlog: graph skeleton with real Intake and Output (PR #4).
   - Offline tests cover the example in the prompt and, if built, the `missing` check.
   - You check by hand in the test channel that question 5 is refused with a reason, and
     questions 1 and 2 still get answers.
+
+### 12. One answer template (PR #18)
+
+- **Branch:** `feature/output-template`
+- **Goal:** the lane result has the same fields for both lanes (MVP, Output), and Output has
+  one answer template, laid out as the spec says.
+- **Closes:** "Output assumes every answer is 🔍."
+- **May touch:** `EngineResult` and the state in `graph.py`, `ask_data_bot/output/`,
+  `ask_data_bot/engine/reasoner.py` (sets `label` and `tables`), `slack_app.py` (the second
+  message), tests.
+- **Out of scope:** number formatting (item 7), the Metrics lane (item 13), Block Kit.
+- **Done when:**
+  - The lane result has `ok`, `label`, `result`, `query`, `tables` and `assumptions`; the
+    Engine sets 🔍.
+  - The answer is, top to bottom: the label line, "I read this as: …", the result, "Based
+    on:", the assumptions if any, the footer.
+  - The query follows as a second message in the thread ("Query:" and a code block).
+  - Couldn't answer reads "I couldn't answer this. Try rephrasing, or ask the analytics team."
+  - Offline tests cover the template and the two messages; the smoke test still passes.
