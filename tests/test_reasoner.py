@@ -231,8 +231,10 @@ def test_engine_answers_with_result_and_query():
     )
 
     assert outcome["ok"] is True
+    assert outcome["label"] == "🔍"
     assert outcome["result"] == "1,234"
     assert outcome["query"] == "SELECT SUM(amount_usd) FROM payments"
+    assert outcome["tables"] == ["public.payments"]
     # The analysis date is in the footer, not an assumption.
     assert outcome["assumptions"] == []
 
@@ -268,6 +270,16 @@ def test_engine_returns_not_ok_when_no_query_ran():
 
     assert outcome["ok"] is False
     assert outcome["query"] == ""
+
+
+@pytest.mark.parametrize("text", ["", "   \n"])
+def test_engine_returns_not_ok_for_a_blank_result(text):
+    engine, _, _ = make_fake_engine(StringResponse(text))
+
+    outcome = engine("How many payments?", ["public.payments"], [])
+
+    assert outcome["ok"] is False
+    assert outcome["result"] == ""
 
 
 @pytest.mark.parametrize(

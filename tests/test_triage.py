@@ -485,4 +485,4 @@ def test_flow_refusals_with_the_router():
 def test_flow_bad_llm_reply_becomes_couldnt_answer(bad_reply):
     graph = build_with_router(FakeLLM(bad_reply))
     text = answer(graph, make_event("<@U000BOT> How many active users?"))
-    assert text.startswith("🔍 I couldn't answer this.")
+    assert text.startswith("I couldn't answer this.")

@@ -15,7 +15,14 @@ BLOCKED_REPLIES = {
 
 REFUSAL = "We don't have that data."
 
-COULDNT_ANSWER = "🔍 I couldn't answer this. Try rephrasing, or ask in #analytics."
+COULDNT_ANSWER = "I couldn't answer this. Try rephrasing, or ask the analytics team."
+
+# The first line of an answer, by the label the lane set. An unknown label
+# gets the 🔍 line, so an answer is never shown as verified by mistake.
+LABEL_LINES = {
+    "🔍": "🔍 *Check before sharing:* the AI wrote this query from your question.",
+    "✅": "✅ *Verified:* from a checked, stored query.",
+}
 
 WORKING_ON_IT = "Working on it…"
 
@@ -89,24 +96,31 @@ def format_refusal(reason: str = "") -> str:
 
 
 def format_answer(
+    label: str,
+    rewritten_question: str,
     result: str,
     tables: list[str],
-    query: str,
     assumptions: list[str],
     question_id: str,
 ) -> str:
-    """Return the final answer, labelled 🔍 (every v1 answer is exploratory).
+    """Return the final answer, the same template for both lanes.
+
+    Top to bottom: the label line, "I read this as: …", the result, "Based
+    on:", the assumptions if any, the footer (docs/MVP.md, Output). The query
+    is a second message, from ``format_query``.
 
     Parameters
     ----------
+    label : str
+        ``"🔍"`` or ``"✅"``, set by the lane.
+    rewritten_question : str
+        The question as Triage restated it.
     result : str
-        The result from the Engine, already as text.
+        The result from the lane, already as text.
     tables : list of str
-        The tables the answer is based on.
-    query : str
-        The query that produced the result.
+        The tables the query used.
     assumptions : list of str
-        Assumptions made on the way, from Triage and the Engine.
+        Assumptions made on the way, from Triage and the lane.
     question_id : str
         The question ID used in the log.
 
@@ -116,23 +130,44 @@ def format_answer(
         The reply, in Slack markdown.
     """
     lines = [
-        "🔍 *Check before sharing:* not a defined metric.",
+        LABEL_LINES.get(label, LABEL_LINES["🔍"]),
+        # One line: a newline in the rewrite would break the layout.
+        f"I read this as: {escape_slack(' '.join(rewritten_question.split()))}",
         "",
-        escape_slack(result),
+        # Blank lines from the lane would push "Based on:" far down. Leading
+        # spaces stay: a table's header line may need them to line up.
+        escape_slack(result.rstrip().lstrip("\n")),
         "",
         "*Based on:* " + ", ".join(f"`{escape_slack(name)}`" for name in tables),
     ]
     if assumptions:
         lines.append("*Assumptions:*")
         lines.extend(f"• {escape_slack(item)}" for item in assumptions)
-    # Triple backticks in the query would close the code block early.
-    query = escape_slack(query.replace("```", "")).strip()
-    lines.append("*Query:*")
-    lines.append(f"```{query}```" if query else "(no query)")
     lines.append(
         f"_Data up to {ANALYSIS_DATE.isoformat()} · Question ID: {question_id}_"
     )
     return "\n".join(lines)
+
+
+def format_query(query: str) -> str | None:
+    """Return the second message of an answer: the query that ran.
+
+    Parameters
+    ----------
+    query : str
+        The query from the lane.
+
+    Returns
+    -------
+    str or None
+        "Query:" and the query in a code block, or ``None`` when there is no
+        query: then no second message is posted.
+    """
+    # Backticks in the query could close the code block early.
+    query = escape_slack(query.replace("`", "")).strip()
+    if not query:
+        return None
+    return f"*Query:*\n```{query}```"
 
 
 def format_couldnt_answer(question_id: str) -> str:

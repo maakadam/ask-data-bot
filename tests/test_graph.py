@@ -57,8 +57,10 @@ def fake_engine(question, tables, assumptions):
     """Return a fixed, made-up aggregate."""
     return {
         "ok": True,
+        "label": "🔍",
         "result": "Revenue: $1,234.00",
         "query": "SELECT SUM(amount_usd) FROM payments",
+        "tables": tables,
         "assumptions": ["Revenue is cash collected."],
     }
 
@@ -88,19 +90,44 @@ def test_graph_edges():
 
 
 def test_answer_path(caplog):
-    """A payments question gets a 🔍 answer with the query, assumptions and ID."""
+    """A payments question gets the 🔍 template, and the query as a second message."""
     with caplog.at_level(logging.INFO, logger="ask_data_bot"):
-        reply = answer(build(), make_event(f"<@{BOT}> how much revenue last month?"))
+        state = build().invoke(
+            {"event": make_event(f"<@{BOT}> how much revenue last month?")}
+        )
 
-    assert reply.startswith("🔍")
-    assert "$1,234.00" in reply
-    assert "SELECT SUM(amount_usd) FROM payments" in reply
-    assert "Revenue means payments, before refunds." in reply
-    assert "Revenue is cash collected." in reply
-    assert reply.splitlines()[-1].startswith("_Data up to 2026-09-24 · Question ID: ")
+    lines = state["reply"].splitlines()
+    assert lines[:6] == [
+        "🔍 *Check before sharing:* the AI wrote this query from your question.",
+        "I read this as: Total revenue in August 2026.",
+        "",
+        "Revenue: $1,234.00",
+        "",
+        "*Based on:* `public.payments`",
+    ]
+    assert lines[6:9] == [
+        "*Assumptions:*",
+        "• Revenue means payments, before refunds.",
+        "• Revenue is cash collected.",
+    ]
+    assert lines[9].startswith("_Data up to 2026-09-24 · Question ID: ")
+    assert len(lines) == 10
+    assert "SELECT" not in state["reply"]
+    assert state["query_reply"] == (
+        "*Query:*\n```SELECT SUM(amount_usd) FROM payments```"
+    )
     steps = [record.getMessage() for record in caplog.records]
     for step in ("intake", "triage", "engine", "output"):
         assert any(f"step={step}" in message for message in steps)
+
+
+def test_no_query_message_without_an_answer():
+    """A refusal or couldn't-answer has no second message."""
+    event = make_event(f"<@{BOT}> how many tickets last week?")
+    assert build().invoke({"event": event}).get("query_reply") is None
+    event = make_event(f"<@{BOT}> how much revenue last month?")
+    state = build(engine_fn=failing_engine).invoke({"event": event})
+    assert state["query_reply"] is None
 
 
 def test_refusal_with_a_reason():
@@ -147,11 +174,24 @@ def test_engine_gets_the_handoff():
     ]
 
 
+def test_lane_tables_replace_triage_tables():
+    """The answer shows the tables the lane's query used, not Triage's pick."""
+
+    def engine(question, tables, assumptions):
+        return {**fake_engine(question, tables, assumptions), "tables": ["public.x"]}
+
+    reply = answer(
+        build(engine_fn=engine), make_event(f"<@{BOT}> how much revenue last month?")
+    )
+    assert "*Based on:* `public.x`" in reply
+    assert "public.payments" not in reply
+
+
 def test_engine_error_becomes_couldnt_answer():
     """An Engine failure gives an honest "couldn't answer", not a crash."""
     graph = build(engine_fn=failing_engine)
     reply = answer(graph, make_event(f"<@{BOT}> how much revenue last month?"))
-    assert reply.startswith("🔍 I couldn't answer this.")
+    assert reply.startswith("I couldn't answer this.")
     assert "Question ID:" in reply
 
 
@@ -200,7 +240,7 @@ def test_triage_error_becomes_couldnt_answer(caplog):
     graph = make_graph(failing_triage, fake_engine, {CHANNEL})
     with caplog.at_level(logging.INFO, logger="ask_data_bot"):
         reply = answer(graph, make_event(f"<@{BOT}> how much revenue last month?"))
-    assert reply.startswith("🔍 I couldn't answer this.")
+    assert reply.startswith("I couldn't answer this.")
     assert any("step=triage decision=error" in r.getMessage() for r in caplog.records)
 
 
@@ -209,7 +249,7 @@ def test_unknown_triage_route_becomes_couldnt_answer():
     decision = {**refusal(), "route": "clarify"}
     graph = make_graph(make_triage(decision), fake_engine, {CHANNEL})
     reply = answer(graph, make_event(f"<@{BOT}> how did it go?"))
-    assert reply.startswith("🔍 I couldn't answer this.")
+    assert reply.startswith("I couldn't answer this.")
 
 
 @pytest.mark.parametrize(
@@ -227,7 +267,7 @@ def test_answer_without_tables_or_question_becomes_couldnt_answer(missing):
 
     graph = make_graph(make_triage(decision), engine, {CHANNEL})
     reply = answer(graph, make_event(f"<@{BOT}> how much revenue?"))
-    assert reply.startswith("🔍 I couldn't answer this.")
+    assert reply.startswith("I couldn't answer this.")
     assert calls == []
 
 
@@ -235,7 +275,7 @@ def test_bad_engine_result_becomes_couldnt_answer():
     """An Engine result with the wrong shape doesn't crash the run."""
     graph = build(engine_fn=lambda question, tables, assumptions: None)
     reply = answer(graph, make_event(f"<@{BOT}> how much revenue last month?"))
-    assert reply.startswith("🔍 I couldn't answer this.")
+    assert reply.startswith("I couldn't answer this.")
 
 
 def test_answer_is_escaped_for_slack():
@@ -244,26 +284,17 @@ def test_answer_is_escaped_for_slack():
     def engine(question, tables, assumptions):
         return {
             "ok": True,
+            "label": "🔍",
             "result": "Top value: <!channel>",
             "query": "SELECT 1 FROM payments WHERE payment_date < DATE '2026-09-01'",
+            "tables": tables,
             "assumptions": [],
         }
 
-    reply = answer(build(engine_fn=engine), make_event(f"<@{BOT}> revenue?"))
-    assert "&lt;!channel&gt;" in reply
-    assert "payment_date &lt; DATE '2026-09-01'" in reply
-    assert "<!channel>" not in reply
-
-
-def test_query_with_backticks_and_empty_query():
-    """Backticks can't close the code block; an empty query says so."""
-
-    def engine(question, tables, assumptions):
-        return {"ok": True, "result": "1", "query": "", "assumptions": []}
-
-    reply = answer(build(engine_fn=engine), make_event(f"<@{BOT}> revenue?"))
-    assert "(no query)" in reply
-    assert "``````" not in reply
+    state = build(engine_fn=engine).invoke({"event": make_event(f"<@{BOT}> revenue?")})
+    assert "&lt;!channel&gt;" in state["reply"]
+    assert "<!channel>" not in state["reply"]
+    assert "payment_date &lt; DATE '2026-09-01'" in state["query_reply"]
 
 
 def test_only_the_leading_mention_is_removed():

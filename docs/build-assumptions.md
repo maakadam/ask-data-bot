@@ -3,7 +3,7 @@
 One line each: assumptions not covered by the prompt or docs.
 
 - SLACK_SIGNING_SECRET was added because the course asks for it. Socket Mode does not use it, but it is treated as a secret (checked by `scripts/check_credentials.py`) in case the bot moves to an HTTP endpoint.
-- `#analytics` in the couldn't-answer reply is a placeholder from the earlier design notes; replace it with the real help channel.
+- The couldn't-answer reply says "ask the analytics team" (docs/MVP.md) since item 12, in place of the placeholder `#analytics`.
 - Questions over 500 characters are blocked. No limit was given; 500 fits any real question.
 - The question ID is the first 12 hex characters of a UUID4: short enough to quote, unique enough for the log.
 - The Engine returns its result as text (`EngineResult.result`): a number with thousands separators (up to 4 decimals), a string as PandasAI gave it, a table as a code block. A chart is not posted (couldn't answer): v1 replies are text only. Rates come out as PandasAI computed them (0.5332, not 53.32%).
@@ -44,8 +44,10 @@ One line each: assumptions not covered by the prompt or docs.
 - An answer whose rewritten question is empty goes to the Engine with the user's own words, not to the couldn't-answer reply.
 - The temporary rule's refusal reasons are "the bot can't answer questions on this data yet." and "the bot can't yet combine these kinds of data in one question.", after "We don't have that data: ". No wording was given. The LLM's reason is asked for as a lower-case phrase that follows the same prefix.
 - The refusal reason is trimmed, and a blank one gives the fixed "We don't have that data."; reasons and the rewritten question are not logged, only the route and the table names.
-- Until item 12, the "Based on" line lists the tables Triage named, each in code format, in place of the one view.
-- Until item 12 adds "I read this as: …", the Engine answers the rewritten question but the reply doesn't show it: a rewrite that reads a period differently is not visible to the asker (independent review of item 10; the answer template is item 12's scope).
+- Since item 12, the "Based on" line lists the tables the lane returned (the Engine returns the tables it was given), each in code format.
 - Item 11: only the tables in `V1_VIEWS` list their columns in the Triage prompt, since only they have schema files; the other index tables keep their description alone until item 16 loads them, and the prompt tells the LLM to match those by description. The column lines show the name and description only, not the type or the `role` key.
 - Item 11: the Triage prompt's Germany example became "signups from the US", because the `country` column's description now says a single country such as Germany can't be answered.
 - Item 20: `check_route` ignores blank entries in `missing`, and checks `missing` before the table names, so a reply with a gap and an unknown table is a refusal, not the couldn't-answer reply. The `missing` rule in the prompt counts only a column read as a stand-in, not an ordinary reading of a word (`revenue means payments` stays an assumption), so questions 1 and 2 aren't refused.
+- Item 12: the label is the emoji alone (`"🔍"` or `"✅"`) in the lane result; Output maps it to the label line, and an unknown label gets the 🔍 line.
+- Item 12: the query message is "*Query:*" on its own line, then the query in a code block; it is logged as `kind=query`, and skipped when the answer post failed or the query is empty (the Engine never answers without one).
+- Item 12: "I read this as:" is followed by the rewritten question on the same line, and a blank line separates it from the result, as before "Based on:"; no layout beyond the order was given.

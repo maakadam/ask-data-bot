@@ -16,6 +16,7 @@ from ask_data_bot.output.formatter import (
     format_answer,
     format_blocked,
     format_couldnt_answer,
+    format_query,
     format_refusal,
 )
 
@@ -37,14 +38,19 @@ class TriageDecision(TypedDict):
 
 
 class EngineResult(TypedDict):
-    """What the Engine returned for a question.
+    """What a lane returned for a question (docs/MVP.md, Output).
 
-    ``ok`` is False when it couldn't answer. ``result`` is the answer as text.
+    Both lanes return these fields, so Output doesn't need to know which one
+    ran. ``ok`` is False when the lane couldn't answer. ``label`` is ``"🔍"``
+    or ``"✅"``, set by the lane. ``result`` is the answer as text. ``tables``
+    are the tables the query used.
     """
 
     ok: bool
+    label: str
     result: str
     query: str
+    tables: list[str]
     assumptions: list[str]
 
 
@@ -70,9 +76,11 @@ class BotState(TypedDict, total=False):
     rewritten_question: str
     assumptions: list[str]
     engine_ok: bool
+    label: str
     result: str
     query: str
     reply: str | None
+    query_reply: str | None
 
 
 def route_after_intake(state: BotState) -> str:
@@ -176,8 +184,11 @@ def make_graph(
             )
             update = {
                 "engine_ok": bool(outcome["ok"]),
+                "label": str(outcome["label"]),
                 "result": str(outcome["result"]),
                 "query": str(outcome["query"]),
+                # The tables the query used, from the lane, replace Triage's.
+                "tables": list(outcome["tables"]),
                 "assumptions": state.get("assumptions", [])
                 + list(outcome["assumptions"]),
             }
@@ -190,20 +201,21 @@ def make_graph(
         return update
 
     def output_node(state: BotState) -> dict:
-        """Fill the answer template."""
+        """Fill the answer template, and the query as a second message."""
         if state.get("engine_ok"):
             reply = format_answer(
+                state["label"],
+                state["rewritten_question"],
                 state["result"],
                 state["tables"],
-                state["query"],
                 state.get("assumptions", []),
                 state["question_id"],
             )
             log_step(state["question_id"], "output", "answer")
-        else:
-            reply = format_couldnt_answer(state["question_id"])
-            log_step(state["question_id"], "output", "couldnt_answer")
-        return {"reply": reply}
+            return {"reply": reply, "query_reply": format_query(state["query"])}
+        reply = format_couldnt_answer(state["question_id"])
+        log_step(state["question_id"], "output", "couldnt_answer")
+        return {"reply": reply, "query_reply": None}
 
     workflow = StateGraph(BotState)
 
@@ -231,7 +243,10 @@ def make_graph(
 
 
 def answer(graph, event: dict) -> str | None:
-    """Run one Slack mention through the graph and return the reply.
+    """Run one Slack mention through the graph and return the first reply.
+
+    An answer's query, the second message, is in the state as
+    ``query_reply``; this returns only the first message.
 
     Parameters
     ----------
@@ -243,7 +258,7 @@ def answer(graph, event: dict) -> str | None:
     Returns
     -------
     str or None
-        The text to post in the thread, or ``None`` to post nothing.
+        The first text to post in the thread, or ``None`` to post nothing.
     """
     state = graph.invoke({"event": event})
     return state.get("reply")

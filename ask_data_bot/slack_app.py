@@ -35,7 +35,7 @@ def parse_allowlist(value: str | None) -> set[str]:
 
 def post_in_thread(
     client, question_id: str, channel: str, thread_ts: str, text: str, kind: str
-) -> None:
+) -> bool:
     """Post a reply in the thread and log it. A failed post never raises.
 
     Parameters
@@ -51,7 +51,13 @@ def post_in_thread(
     text : str
         The reply.
     kind : str
-        What is posted, for the log: ``"working"`` or ``"reply"``.
+        What is posted, for the log: ``"working"``, ``"reply"`` or
+        ``"query"``.
+
+    Returns
+    -------
+    bool
+        True if Slack took the post.
     """
     try:
         client.chat_postMessage(channel=channel, thread_ts=thread_ts, text=text)
@@ -61,8 +67,9 @@ def post_in_thread(
         if isinstance(error, SlackApiError) and isinstance(error.response.data, dict):
             reason = error.response.data.get("error", reason)
         log_step(question_id, "slack", "post_failed", kind=kind, error=reason)
-        return
+        return False
     log_step(question_id, "slack", "posted", kind=kind)
+    return True
 
 
 def handle_mention(graph, event: dict, client) -> None:
@@ -70,7 +77,8 @@ def handle_mention(graph, event: dict, client) -> None:
 
     The graph is streamed one step at a time, so "working on it…" is posted
     only after Intake lets the question through. Outside the allowed channels
-    the graph's reply is ``None`` and nothing is posted.
+    the graph's reply is ``None`` and nothing is posted. An answer's query
+    follows as a second message, only if the answer was posted.
 
     Parameters
     ----------
@@ -83,6 +91,7 @@ def handle_mention(graph, event: dict, client) -> None:
     """
     intake = {}
     reply = None
+    query_reply = None
     try:
         for update in graph.stream({"event": event}, stream_mode="updates"):
             for step, values in update.items():
@@ -100,14 +109,17 @@ def handle_mention(graph, event: dict, client) -> None:
                         )
                 if "reply" in values:
                     reply = values["reply"]
+                if "query_reply" in values:
+                    query_reply = values["query_reply"]
     except Exception as error:  # The graph has its own safety nets; this is the last.
         if not intake or intake.get("blocked_reason"):
             logger.error("graph failed before intake: %s", type(error).__name__)
             return
         log_step(intake["question_id"], "slack", "error", error=type(error).__name__)
         reply = format_couldnt_answer(intake["question_id"])
+        query_reply = None
     if reply:
-        post_in_thread(
+        posted = post_in_thread(
             client,
             intake["question_id"],
             intake["channel_id"],
@@ -115,6 +127,16 @@ def handle_mention(graph, event: dict, client) -> None:
             reply,
             "reply",
         )
+        # The query alone, under no answer, would make no sense.
+        if posted and query_reply:
+            post_in_thread(
+                client,
+                intake["question_id"],
+                intake["channel_id"],
+                intake["thread_ts"],
+                query_reply,
+                "query",
+            )
     else:
         # Say so in the log, so a deliberate silence doesn't look like a hang.
         log_step(intake["question_id"], "slack", "not_posted", reason="no_reply")
