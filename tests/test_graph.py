@@ -274,6 +274,25 @@ def test_failure_becomes_couldnt_answer(
         assert f"step={log} decision=error" in caplog.text
 
 
+def test_engine_no_answer_logs_why(caplog):
+    """The Engine's log details reach its line: why, tries, errors; never the query."""
+
+    def giving_up_engine(question, tables, assumptions):
+        log = {"tries": 3, "errors": "join,join,join", "why": "error_response"}
+        return {**fake_engine(question, tables, assumptions), "ok": False, "log": log}
+
+    with caplog.at_level(logging.INFO, logger="ask_data_bot"):
+        build(engine_fn=giving_up_engine).invoke(
+            {"event": make_event(f"<@{BOT}> how much revenue last month?")}
+        )
+
+    line = next(r.getMessage() for r in caplog.records if "step=engine" in r.getMessage())
+    assert line.endswith(
+        "decision=no_answer tries=3 errors=join,join,join why=error_response"
+    )
+    assert "SELECT" not in caplog.text
+
+
 def test_empty_period_says_no_data_and_shows_the_query():
     """An empty result is an answer: "No data for that period." and its query."""
 

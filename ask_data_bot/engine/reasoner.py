@@ -11,13 +11,14 @@ import pandasai as pai
 from pandasai import Agent
 from pandasai.core.response import (
     DataFrameResponse,
+    ErrorResponse,
     NumberResponse,
     StringResponse,
 )
 from pandasai_litellm.litellm import LiteLLM
 
 from ask_data_bot.config import ANALYSIS_DATE, last_complete_month
-from ask_data_bot.engine.guardrails import check_sql
+from ask_data_bot.engine.guardrails import GuardrailError, check_sql
 from ask_data_bot.engine.semantic_layer import EngineDataset
 from ask_data_bot.graph import EngineResult
 
@@ -33,11 +34,26 @@ def setup_pandasai(model: str) -> None:
     logging.getLogger("pandasai").setLevel(logging.WARNING)
 
 
+def error_tag(error: Exception) -> str:
+    """Name a failed run's error in one word, for the log.
+
+    The guardrail rule it broke, else the error's type. PandasAI wraps the
+    generated code's error in a ``CodeExecutionError``. Never the message:
+    a database error can quote data.
+    """
+    cause = error.__cause__ or error
+    if isinstance(cause, GuardrailError):
+        return cause.rule
+    return type(cause).__name__
+
+
 class GuardedAgent(Agent):
     """A PandasAI agent that checks every query before it runs.
 
     ``queries`` holds the last run's queries and ``last_result`` what the last
     one returned. A ``GuardrailError`` makes PandasAI retry with the error.
+    ``tries`` counts the runs of generated code and ``errors`` names each
+    failed run's error (``error_tag``), for the log.
     """
 
     def __init__(self, datasets: list[EngineDataset]):
@@ -54,16 +70,23 @@ class GuardedAgent(Agent):
         self.join_keys = join_keys(datasets)
         self.queries: list[str] = []
         self.last_result: pd.DataFrame | None = None
+        self.tries = 0
+        self.errors: list[str] = []
 
     def execute_code(self, code: str) -> dict:
-        """Run the generated code with a fresh query list.
+        """Run the generated code with a fresh query list, and note a failure.
 
         So a failed try's queries don't count. Only the queries are checked,
         not the code.
         """
         self.queries = []
         self.last_result = None
-        return super().execute_code(code)
+        self.tries += 1
+        try:
+            return super().execute_code(code)
+        except Exception as error:
+            self.errors.append(error_tag(error))
+            raise
 
     def _execute_sql_query(self, query: str) -> pd.DataFrame:
         """Check the query against the guardrails, then run it.
@@ -211,7 +234,8 @@ def make_engine(datasets: dict[str, EngineDataset], agent_factory=GuardedAgent):
     Returns
     -------
     callable
-        ``engine(question, tables, assumptions) -> EngineResult``. It raises
+        ``engine(question, tables, assumptions) -> EngineResult``, with
+        ``log``: the tries, their errors and, without an answer, why. It raises
         for an unknown table or a failed LLM or database call; the graph turns
         that into the couldn't-answer reply.
     """
@@ -233,6 +257,13 @@ def make_engine(datasets: dict[str, EngineDataset], agent_factory=GuardedAgent):
             name = number_name(result, agent.queries, agent.last_result)
             if name:
                 result = pd.DataFrame({name: [result]})
+        log = {"tries": agent.tries, "errors": ",".join(agent.errors) or "-"}
+        if isinstance(response, ErrorResponse):
+            log["why"] = "error_response"  # every try failed
+        elif not agent.queries:
+            log["why"] = "no_query"
+        elif result is None:
+            log["why"] = "chart_or_blank"
         # No query ran: the number didn't come from the database (the
         # generated code made it up).
         if not agent.queries:
@@ -245,6 +276,7 @@ def make_engine(datasets: dict[str, EngineDataset], agent_factory=GuardedAgent):
             "tables": list(tables),
             # The analysis date is in the answer's footer, not an assumption.
             "assumptions": [],
+            "log": log,
         }
 
     return engine

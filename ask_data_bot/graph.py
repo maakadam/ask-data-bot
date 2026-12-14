@@ -5,7 +5,7 @@ One run per Slack mention, no checkpointer: a reply in the thread is a new run.
 
 import re
 import uuid
-from typing import Callable, TypedDict
+from typing import Callable, NotRequired, TypedDict
 
 import pandas as pd
 from langgraph.graph import END, StateGraph
@@ -43,7 +43,8 @@ class EngineResult(TypedDict):
     """What a lane returned, the same for both lanes (docs/MVP.md, Output).
 
     ``label`` is ``"🔍"`` or ``"✅"``; ``result`` is the raw number, text or
-    table, which Output turns into text.
+    table, which Output turns into text. ``log`` (Engine only) holds
+    ``key=value`` details for the step's log line: names and counts, no data.
     """
 
     ok: bool
@@ -52,6 +53,7 @@ class EngineResult(TypedDict):
     query: str
     tables: list[str]
     assumptions: list[str]
+    log: NotRequired[dict]
 
 
 TriageFn = Callable[[str], TriageDecision]
@@ -221,12 +223,13 @@ def make_graph(
                 state.get("assumptions", []),
             )
             update = lane_update(state, outcome)
+            details = dict(outcome.get("log", {}))
         except Exception as error:  # Any failure becomes "couldn't answer".
             error_name = type(error).__name__
             log_step(state["question_id"], "engine", "error", error=error_name)
             return {"engine_ok": False, "result": "", "query": ""}
         decision = "ok" if update["engine_ok"] else "no_answer"
-        log_step(state["question_id"], "engine", decision)
+        log_step(state["question_id"], "engine", decision, **details)
         return update
 
     def metrics_node(state: BotState) -> dict:

@@ -261,3 +261,26 @@ def test_check_sql_blocks_group_by_on_a_raw_timestamp(sql):
 def test_check_sql_blocks_each_rule(sql, rule):
     with pytest.raises(GuardrailError, match=rule):
         check_sql(sql, *PAYMENTS_VIEW)
+
+
+@pytest.mark.parametrize(
+    "sql, views, tag",
+    [
+        ("SELECT FROM WHERE (", PAYMENTS_VIEW, "parse"),
+        ("SELECT 1; SELECT 2", PAYMENTS_VIEW, "one_statement"),
+        ("DELETE FROM payments", PAYMENTS_VIEW, "select_only"),
+        ("SELECT COUNT(*) FROM payments WHERE payment_date < NOW()", PAYMENTS_VIEW,
+         "current_date"),
+        ("SELECT COUNT(*) FROM public.users", PAYMENTS_VIEW, "tables"),
+        ("SELECT COUNT(*) FROM payments p, users u", REGION_VIEWS, "join"),
+        ("SELECT * FROM payments", PAYMENTS_VIEW, "star"),
+        ("SELECT amount_usd FROM payments", PAYMENTS_VIEW, "aggregates"),
+        ("SELECT ARRAY_AGG(payment_id) FROM payments", PAYMENTS_VIEW, "ids"),
+        ("SELECT COUNT(*) FROM users GROUP BY signup_date", USERS_VIEW,
+         "timestamp_group"),
+    ],
+)
+def test_check_sql_names_the_broken_rule_for_the_log(sql, views, tag):
+    with pytest.raises(GuardrailError) as raised:
+        check_sql(sql, *views)
+    assert raised.value.rule == tag

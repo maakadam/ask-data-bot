@@ -46,6 +46,7 @@ One line each: assumptions not covered by the prompt or docs. Decisions with the
 - A chart result is couldn't answer: v1 replies are text only.
 - A table result whose labels are in its index (a pandas groupby) gets them back as columns.
 - Only a blank text from PandasAI counts as a blank answer; a table whose header and cells are all empty strings gets an answer with an empty result.
+- The Engine's log line names each failed run's error by the guardrail rule it broke or by its type, never by its message (a database error can quote data). Only errors from running the generated code are counted; one from reading the result's type shows as the step's own error when it is the last.
 
 ## Verified lane
 - `total_users` counts distinct `user_id` in `public.users` (all accounts ever created, the same as the row count); `total_revenue` sums `amount_usd` of payments before 2026-09-25, the day after the analysis date. The spec gave only "all user accounts" and "all revenue to the analysis date".

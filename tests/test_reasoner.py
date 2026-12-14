@@ -241,6 +241,20 @@ def test_guarded_agent_keeps_only_the_last_runs_queries(local_agent):
     assert agent.queries == [good]
 
 
+def test_guarded_agent_counts_tries_and_names_each_error(local_agent):
+    # The log shows why each try failed: the guardrail rule, else the type.
+    agent, name = local_agent
+    breaks_a_rule = f"execute_sql_query('SELECT payment_id FROM {name}')"
+    crashes = "result = 1 / 0"
+
+    for code in (breaks_a_rule, crashes):
+        with pytest.raises(CodeExecutionError):
+            agent.execute_code(code)
+
+    assert agent.tries == 2
+    assert agent.errors == ["aggregates", "ZeroDivisionError"]
+
+
 def test_guarded_agent_blocks_a_query_before_it_runs(local_agent):
     agent, name = local_agent
 
@@ -267,13 +281,15 @@ class FakeDataFrame:
 class FakeAgent:
     """Returns a fixed response and records the question it got."""
 
-    def __init__(self, response, queries, last_result=None):
+    def __init__(self, response, queries, last_result=None, errors=()):
         self.response = response
         self.planned_queries = queries
         self.planned_result = last_result
         self.queries = []
         self.last_result = None
         self.question = None
+        self.errors = list(errors)
+        self.tries = len(self.errors) + 1
 
     def chat(self, question):
         self.question = question
@@ -329,14 +345,17 @@ def fake_datasets():
 
 
 def make_fake_engine(
-    response, queries=("SELECT SUM(amount_usd) FROM payments",), last_result=None
+    response,
+    queries=("SELECT SUM(amount_usd) FROM payments",),
+    last_result=None,
+    errors=(),
 ):
     """Return an engine_fn on fake tables, and the fake parts to inspect.
 
     The agent records the datasets it was built with as ``datasets``.
     """
     datasets = fake_datasets()
-    agent = FakeAgent(response, queries, last_result)
+    agent = FakeAgent(response, queries, last_result, errors)
     agent.datasets = None
 
     def agent_factory(in_play):
@@ -565,3 +584,31 @@ def test_engine_gets_triage_assumptions_only_when_there_are_some(assumptions):
     assert ("- Revenue means payments." in agent.question) == bool(assumptions)
     assert ("assumptions" in agent.question) == bool(assumptions)
     assert agent.question.endswith("Question: Total revenue in August 2026.")
+
+
+@pytest.mark.parametrize(
+    "response, queries, why",
+    [
+        (ErrorResponse(), QUERY, "error_response"),
+        (NumberResponse(1234), (), "no_query"),
+        (ChartResponse("exports/charts/c.png", ""), QUERY, "chart_or_blank"),
+        (StringResponse(" "), QUERY, "chart_or_blank"),
+    ],
+)
+def test_engine_logs_why_it_gave_no_answer(response, queries, why):
+    engine, _, _ = make_fake_engine(
+        response, queries=queries, errors=("ids", "join")
+    )
+
+    outcome = engine("How many payments?", ["public.payments"], [])
+
+    assert outcome["log"] == {"tries": 3, "errors": "ids,join", "why": why}
+
+
+def test_engine_logs_its_tries_with_an_answer():
+    engine, _, _ = make_fake_engine(NumberResponse(1234.0), errors=("aggregates",))
+
+    outcome = engine("How many payments?", ["public.payments"], [])
+
+    assert outcome["ok"] is True
+    assert outcome["log"] == {"tries": 2, "errors": "aggregates"}
