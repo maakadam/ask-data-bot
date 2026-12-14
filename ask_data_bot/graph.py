@@ -176,8 +176,8 @@ def make_graph(
     def triage_node(state: BotState) -> dict:
         """Decide whether to answer and from which tables; a failure ends the run.
 
-        A failed call gets the couldn't-answer reply. ``check_route`` has
-        already checked the decision.
+        A failed call gets the couldn't-answer reply. The decision itself is
+        trusted: ``make_router`` checks it (route, tables, metric, rewrite).
         """
         question_id = state["question_id"]
         try:

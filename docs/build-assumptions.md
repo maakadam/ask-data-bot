@@ -66,4 +66,4 @@ One line each: assumptions not covered by the prompt or docs.
 - Item 18: the README lists the Slack app setup Socket Mode and `app_mention` need (an app-level token with `connections:write`, bot scopes `app_mentions:read` and `chat:write`); it was set up by hand and never written down before.
 - Item 18: the README calls the bot `@ask-data-bot` in its example and says to use the name it shows in the channel, since the Slack app's display name isn't in the repo.
 - Item 18: graders test only while the owner runs the bot, in a time agreed with them; the README says so instead of promising it is always on.
-- Item 21 step 2: only a blank text from PandasAI counts as a blank answer; a table whose header and cells are all empty strings, never seen, now shows as an empty code block.
+- Item 21 step 2: only a blank text from PandasAI counts as a blank answer; a table whose header and cells are all empty strings (Postgres always names a result column) now gets an answer with an empty result, not couldn't answer.
