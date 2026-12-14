@@ -3,8 +3,6 @@
 The planned PRs from here to v1, in order. Each item gives a reviewer a scope to compare a PR
 against: the goal, what the PR may touch, what it must not do, and when it's done.
 PROJECT_CONTEXT.md is the full design and docs/MVP.md the v1 scope; this file is the build order.
-The open items come from "Gaps between this spec and the build" in docs/MVP.md: each gap, or
-part of one, lands in exactly one item, named under **Closes**.
 
 How it's used:
 
@@ -22,42 +20,6 @@ Open items come first, in build order; finished ones are under Done at the end. 
 as given, so 6 and 7 keep theirs. Item 8 (PandasAI in a Docker sandbox) left v1 with
 docs/MVP.md: running without it is an accepted risk (MVP, Engine), and it is the later fix.
 Its number isn't reused.
-
-## 21. Make the repo lean
-
-- **Branches:** one per step below, each its own PR: `refactor/lean-docstrings`,
-  `refactor/lean-code`, `refactor/lean-tests`, `docs/lean-docs`. The order may change, and a step
-  may be dropped.
-- **Goal:** a smaller repo that is easier to read and explain, with the same v1 behaviour.
-  Compared with other capstone repos, this one is large. Measured on 2026-12-14:
-  - App code (`ask_data_bot/*.py`): about 1,880 lines, about 900 of them docstrings or
-    comments. The biggest modules: `graph.py` 353, `engine/reasoner.py` 350,
-    `engine/guardrails.py` 344, `output/formatter.py` 341, `triage/router.py` 262.
-  - Tests: about 2,950 lines (308 tests), 1.6 times the code.
-  - Docs (`docs/`, PROJECT_CONTEXT.md, README.md, AGENTS.md): about 860 lines. MVP.md (292)
-    repeats parts of PROJECT_CONTEXT.md and DECISIONS.md.
-- **Steps:**
-  1. `refactor/lean-docstrings`: a one-line docstring on small helpers, NumPy form only on the
-     entry points (`make_graph`, `make_engine`, `check_sql`, `check_route`, `format_answer` and
-     the like). Comments that tell history ("review finding", "since PR #…", "item 10") go.
-     No logic change.
-  2. `refactor/lean-code`: drop backstops for cases the code already rules out (for example the
-     Engine's no-tables check, the graph re-checking a Triage decision `check_route` already
-     checked, the Engine's blank-result check) and fold helpers used once where that reads more
-     simply. Each candidate is checked against the guardrails before it goes.
-  3. `refactor/lean-tests`: tests that check the same rule many times become one parametrized
-     test. Keep one test per rule, the offline smoke test and the five test questions.
-  4. `docs/lean-docs`: fold or move build-process notes (`docs/build-assumptions.md`,
-     `tests/triage-manual-log.md`) and cut what MVP.md repeats from PROJECT_CONTEXT.md, if you
-     want to. README.md stays the entry point.
-- **May touch:** `ask_data_bot/`, `tests/`, `docs/`, PROJECT_CONTEXT.md, README.md.
-- **Out of scope:** any change to what the bot answers or refuses, to the guardrails in
-  PROJECT_CONTEXT.md and docs/MVP.md, to the prompts or the table files; moving modules
-  between packages; new dependencies.
-- **Done when (each step):**
-  - `poetry run pytest -q` passes and `poetry run ruff check .` is clean; the offline smoke test
-    and the five test questions' tests still pass, unchanged in what they check.
-  - The PR body gives the line counts before and after.
 
 ## 19. Block Kit replies (stretch, optional)
 
@@ -107,3 +69,4 @@ this file. Before the backlog: graph skeleton with real Intake and Output (PR #4
 - **17. Joins in the Engine (PR #24):** a question can use several tables, joined only on the keys in the table files.
 - **18. Grader access (PR #25):** a README for graders, and lean docs that describe the bot as built.
 - **6. Acceptance (PR #26):** the five test questions match "When v1 is done" in docs/MVP.md (2026-12-14); no fixes needed.
+- **21. Make the repo lean (PRs #28–#31):** shorter docstrings, fewer backstops, merged tests and shorter docs, with the same v1 behaviour.

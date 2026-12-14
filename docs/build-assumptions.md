@@ -1,69 +1,62 @@
 # Build assumptions
 
-One line each: assumptions not covered by the prompt or docs.
+One line each: assumptions not covered by the prompt or docs. Decisions with their reasons are in docs/DECISIONS.md.
 
-- SLACK_SIGNING_SECRET was added because the course asks for it. Socket Mode does not use it, but it is treated as a secret (checked by `scripts/check_credentials.py`) in case the bot moves to an HTTP endpoint.
+## Slack and Intake
+- SLACK_SIGNING_SECRET is set and checked by `scripts/check_credentials.py` because the course asks for it. Socket Mode doesn't use it; it is there in case the bot moves to an HTTP endpoint.
 - Questions over 500 characters are blocked. No limit was given; 500 fits any real question.
 - The question ID is the first 12 hex characters of a UUID4: short enough to quote, unique enough for the log.
-- Since item 7, the Engine returns its raw result (`EngineResult.result`): a number, a string as PandasAI gave it, or a table; Output turns it into text, a table in a code block. A chart is not posted (couldn't answer): v1 replies are text only. Rates come out as PandasAI computed them (0.5332, not 53.32%).
-- Log lines hold the step, decision and short fields only (route, tables, metric, error type), never the question text, the reasons or the results.
-- The thread to reply in is the message's `thread_ts`, or its `ts` if it starts a new thread.
 - The allowed channels come from `SLACK_ALLOWED_CHANNELS`, as comma-separated Slack channel IDs.
-- No check for a mention that Slack delivers twice (for example after a Socket Mode reconnect): it is rare, and the thread would only get a second answer. Revisit if it shows up in the log.
-- `slack_sdk` is imported directly (for `SlackApiError`) without being listed in `pyproject.toml`: slack-bolt is built on it and always installs it.
-- Triage uses `gpt-4.1-mini` (the user's choice), set as `TRIAGE_MODEL` in `main.py` rather than an env var, with a 30-second timeout and 2 retries.
-- Triage assumptions are only how the LLM read an unclear word; dates and periods are left out of them, because the answer's footer states the analysis date. Triage gets the date (and "last month is August 2026") in its prompt.
-- A table the LLM names twice counts once (`public.payments` twice is an answer on `public.payments`).
-- Table names from the LLM must match a v1 table name exactly; no trimming or case fixes. A near miss ends in the couldn't-answer reply.
-- The prompt examples are made up; the ones near a test question are reworded from it, so the manual check tests matching, not memory.
-- The prompt files are read once when the Router is built, so a missing file stops the bot at startup, not on the first question.
-- Since item 15, a result is cut at 8,000 characters (whole lines kept; one line longer than that is cut mid-line), on top of the 100-row cut; the escaping for Slack after the cut can add a few characters. A one-cell table counts as text.
-- A table result whose labels are in its index (a pandas groupby) gets them back as columns before it is posted.
-- The Engine model is `ENGINE_MODEL` in `main.py` (`gpt-4.1-mini`, like Triage), with a 60-second timeout and PandasAI's `max_retries` at 2 (default 3), to keep replies fast.
-- The query in the reply is the SQL PandasAI wrote, with its table name (`payments`, not `public.payments`); the "Based on" line names the full table. With several queries in one answer, they are joined with `;`.
-- The PandasAI source table is the bare name (`payments`): PandasAI 3.0.0 quotes `public.payments` as one identifier. The read-only role's `search_path` must include `public` (Postgres default; checked 2026-12-14).
-- The schema files drop the note on 235 paid subscriptions with no payments: it is about public.subscriptions, and a count on payments alone never includes them.
-- The analysis date is in `ask_data_bot/config.py` (the bot's fixed settings), with `last_complete_month()`: Triage, the Engine and Output all import it, and `graph.py` can't hold it because it imports the formatter. A Python constant, not a YAML file or env var: MVP.md hard-codes the date, and a file would still need a loader.
-- The analysis date is in the footer of answers only, not of the couldn't-answer reply, which has no data to date.
-- Intake no longer keeps the asker's Slack user ID: nothing reads it since the per-user allowlist went.
-- `sqlglot` is imported directly by the guardrails without being listed in `pyproject.toml`: pandasai depends on it and pins its version.
+- The thread to reply in is the message's `thread_ts`, or its `ts` if it starts a new thread.
+- No check for a mention that Slack delivers twice (for example after a Socket Mode reconnect): it is rare, and the thread would only get a second answer.
+- Intake doesn't keep the asker's Slack user ID: nothing reads it.
+- Log lines hold the step, decision and short fields only (route, tables, metric, error type), never the question text, the rewrite, the reasons or the results.
+- The README calls the bot `@ask-data-bot` and says to use the name it shows in the channel, since the Slack app's display name isn't in the repo.
+
+## Dependencies and settings
+- `slack_sdk` and `sqlglot` are imported directly without being listed in `pyproject.toml`: slack-bolt is built on the first, and pandasai pins the second.
+- Both models are `gpt-4.1-mini`, set in `main.py` (`TRIAGE_MODEL`, `ENGINE_MODEL`) rather than env vars. Triage: 30-second timeout, 2 retries. Engine: 60-second timeout, PandasAI's `max_retries` at 2 (default 3), to keep replies fast.
 - PandasAI creates an empty `exports/charts/` folder when an agent starts; it is in `.gitignore`.
-- `V1_NOTES` is empty since item 10 (the churn note went); a note is added only when a test question shows a trap.
-- In an answer, a table name from the LLM outside the v1 tables still ends in the couldn't-answer reply, not a refusal (a refusal goes through whatever tables come with it): it is a bad LLM reply, and "we don't have that data" would be wrong for data we have under another name. Item 10 says only "else refuse".
-- An answer whose rewritten question is empty goes to the Engine with the user's own words, not to the couldn't-answer reply.
-- The LLM's refusal reason is asked for as a lower-case phrase that follows "We don't have that data: ".
-- The refusal reason is trimmed, and a blank one gives the fixed "We don't have that data."; reasons and the rewritten question are not logged, only the route and the table names.
-- Since item 12, the "Based on" line lists the tables the lane returned (the Engine returns the tables it was given), each in code format.
-- Item 11: the column lines in the Triage prompt show the name and description only, not the type or the `role` key.
-- Item 11: the Triage prompt's Germany example became "signups from the US", because the `country` column's description now says a single country such as Germany can't be answered.
-- Item 20: `check_route` ignores blank entries in `missing`, and checks `missing` before the table names, so a reply with a gap and an unknown table is a refusal, not the couldn't-answer reply. The `missing` rule in the prompt counts only a column read as a stand-in, not an ordinary reading of a word (`revenue means payments` stays an assumption), so questions 1 and 2 aren't refused.
-- Item 12: the label is the emoji alone (`"🔍"` or `"✅"`) in the lane result; Output maps it to the label line, and an unknown label gets the 🔍 line.
-- Item 12: the query message is "*Query:*" on its own line, then the query in a code block; it is logged as `kind=query`, and skipped when the answer post failed or the query is empty (the Engine never answers without one).
-- Item 12: "I read this as:" is followed by the rewritten question on the same line, and a blank line separates it from the result, as before "Based on:"; no layout beyond the order was given.
-- Item 7: a number keeps up to 4 decimals (as before), or 3 significant digits when that needs more (0.00004, 0.00123), and zero never shows as `-0`. Only "not rounded to 0" was given.
-- Item 7: in a table, booleans and text show as they are, a date with no time shows without it (2026-08-01), a list in a cell is left as it is, an empty cell (NaN or None) stays blank, and every number gets thousands separators, also a year in a number column (2,026).
-- Item 7: a single number takes its name from the one cell it came from (`revenue_usd: 97,036`): only when exactly one query ran, it returned one cell, and that cell equals the number. Otherwise (a number worked out in Python, several queries) it shows bare. A one-cell table from PandasAI also shows as `name: value`, unless its column has no name (a pandas Series gives `0`).
-- Item 7: a table whose cells are all empty (a SUM over a period with no rows gives NULL) counts as an empty period, like a NaN number or a table with no rows; since item 15 it replies "No data for that period." A table with some empty cells is data.
-- Item 15: "No data for that period." takes the result's place in the normal answer template (label, "I read this as", "Based on", footer), with the query as the second message; MVP.md gave only the sentence. The cut note reads "_Showing 100 of 1,234 rows._", in italics under the table's code block, with a thousands separator. The same reply comes for a question with no period: the sentence was given as is.
-- Item 15: PandasAI is told "never a chart or plot" as a line before the question; PandasAI 3.0's `output_type` takes only one type, so it can't say "number, text or table".
-- Item 13: `total_users` counts distinct `user_id` in `public.users` (all accounts ever created, 31,165, the same as the row count); `total_revenue` sums `amount_usd` of payments before 2026-09-25, the day after the analysis date (all payments in the snapshot, $2,076,028). The spec gave only "all user accounts" and "all revenue to the analysis date".
-- Item 13: a verified route whose check fails goes to the exploratory lane with the tables and rewrite Triage gave, and the stored metrics' replies have no assumptions of their own.
-- Item 14: "aggregates only" and "IDs only counted in the output" are about the outer SELECT, which is what reaches the reply: it either aggregates itself, or reads only WITH parts or subqueries that aggregate. Inner queries may return rows and use IDs. An aggregate that is only a window function's (`COUNT(*) OVER ()`) doesn't make a column an aggregate. An ID or timestamp renamed in an inner query isn't followed (only a deliberate trick does that).
-- Item 14: "no GROUP BY on a raw timestamp" blocks only a key that is the timestamp column itself (by name, alias or position); any truncation unit, a cast, `EXTRACT` or `TO_CHAR` passes, and the rule applies to the outer GROUP BY only.
-- Item 16: the three new schema files are written from ai-analyst-start at commit c2e71f5, not 2aee4fe (the index's commit): the only change between them is a note in trials.yaml (cancels on days 5 to 14, conversions on the ends_at day), which is in the file. `index.yaml` is unchanged between them, so it isn't re-copied.
-- Item 16: measures and golden queries that need a join are left out of the new schema files (monthly churn from missed renewals, `trial_day`, churn by country); subscriptions' `tenure_band` is left out too, as its period start is filled in per query.
-- Item 16: the v1 tables are the files in `knowledge/tables/`, in file-name order (the order the index listed them in). A marts or ml name from the LLM ends in the couldn't-answer reply, like any name outside the list.
-- Item 16: each table file's `summary` is its description in ai-analyst-start's `index.yaml` (2aee4fe), trimmed only of what one table can't give (sessions: trial users' first days; subscriptions: tenure bands, monthly churn from payments, now "annual churn and churn rate"); the rest is kept word for word, users' "break any metric down by region" included.
-- Item 16: three sentences of the schema descriptions became named measures (`churn_rate`, `active_subscriptions`, `trial_conversion_rate`), so Triage sees them; the names are ours, the definitions keep the old wording (`active_subscriptions` gains `COUNT(subscription_id)`, which the sentence implied, and compares with the day after, since `start_date` has a time of day: active means active at the end of the day).
-- Item 16: Triage shows each measure as `  - name: definition` under `  Measures:`, before the columns, with the same wording the Engine gets (whitespace joined onto one line).
-- Item 16: the triage log line shows the LLM's tables (`llm_tables=`) only for a refusal or an unknown-table error, each name kept only if it matches `[a-z_]+.[a-z_]+`, else `?`; an answer's `tables=` already shows the checked names.
-- Item 17: the joins are the four in ai-analyst-start's `index.yaml` (2aee4fe) between public tables; the two ml joins are left out with those tables. Each is written in the file of its `from` table, with the index's kind (`many_to_one`, `one_to_one`).
-- Item 17: the Engine gets the joins as lines ahead of the question ("Join the tables only on these keys:"), in PandasAI's table names, only those whose two tables are both named; one table gets no join line.
-- Item 17: the code doesn't check that the tables Triage named connect through the joins; without a join, the question tells the LLM to use one query per table, and the guardrail blocks any join between them.
-- Item 17 review: a join key in `ON` must name its table or alias on both sides (`u.user_id = s.user_id`); a bare `user_id` can't be checked, so the join is blocked and PandasAI retries with the keys in the error.
-- Item 17 review: a GROUP BY key and a selected column are the same when their names match and their tables match or one has none (`u.country` and `country`).
-- Item 17: users' Engine description says it breaks any metric down by region or signup device through the joins (was: signups only, since v1 had no joins).
-- Item 18: the README lists the Slack app setup Socket Mode and `app_mention` need (an app-level token with `connections:write`, bot scopes `app_mentions:read` and `chat:write`); it was set up by hand and never written down before.
-- Item 18: the README calls the bot `@ask-data-bot` in its example and says to use the name it shows in the channel, since the Slack app's display name isn't in the repo.
-- Item 18: graders test only while the owner runs the bot, in a time agreed with them; the README says so instead of promising it is always on.
-- Item 21 step 2: only a blank text from PandasAI counts as a blank answer; a table whose header and cells are all empty strings (Postgres always names a result column) now gets an answer with an empty result, not couldn't answer.
+
+## Triage
+- The v1 tables are the files in `knowledge/tables/`, in file-name order.
+- A table name from the LLM must match a v1 table exactly (no trimming or case fixes); a name given twice counts once.
+- The prompt files are read once when the Router is built, so a missing file stops the bot at startup, not on the first question.
+- The prompt examples are made up; the ones near a test question are reworded from it, so the hand checks test matching, not memory. The Germany example became "signups from the US", because the `country` column's description says a single country can't be answered.
+- Each table shows its measures as `  - name: definition` under `  Measures:`, then its columns as name and description only (no type or `role`).
+- `check_route` ignores blank entries in `missing`, and checks `missing` before the table names, so a reply with a gap and an unknown table is a refusal, not the couldn't-answer reply.
+- The refusal reason is asked for as a lower-case phrase that follows "We don't have that data: ", and is trimmed.
+- A verified route whose check fails goes to the exploratory lane with the tables and rewrite Triage gave.
+
+## Table files
+- Written from ai-analyst-start at commit c2e71f5 (the index's commit, 2aee4fe, differs only by a note in trials.yaml, which is in the file).
+- Each `summary` is the table's `index.yaml` description, trimmed only of what one table can't give; the rest is word for word, users' "break any metric down by region" included.
+- Three description sentences became named measures (`churn_rate`, `active_subscriptions`, `trial_conversion_rate`), so Triage sees them; the names are ours. `active_subscriptions` counts `subscription_id` and compares with the day after, since `start_date` has a time of day.
+- Left out: subscriptions' `tenure_band` (its period start is filled in per query) and the note on 235 paid subscriptions with no payments (a count on payments alone never includes them).
+- Each join is written in the file of its `from` table, with the index's kind (`many_to_one`, `one_to_one`).
+- The users' Engine description says it breaks any metric down by region or signup device through the joins.
+
+## Engine and SQL guardrail
+- "Aggregates only" and "IDs only counted in the output" are about the outer SELECT, which is what reaches the reply. Inner queries may return rows and use IDs. An ID or timestamp renamed in an inner query isn't followed (only a deliberate trick does that).
+- "No GROUP BY on a raw timestamp" blocks only a key that is the timestamp column itself (by name, alias or position) in the outer GROUP BY; any truncation, a cast, `EXTRACT` or `TO_CHAR` passes.
+- A join key in `ON` must name its table or alias on both sides (`u.user_id = s.user_id`); a bare `user_id` can't be checked, so the join is blocked and PandasAI retries with the keys in the error.
+- A GROUP BY key and a selected column are the same when their names match and their tables match or one has none (`u.country` and `country`).
+- The code doesn't check that the tables Triage named connect through the joins; without a join, the question says to use one query per table, and the guardrail blocks any join between them.
+- PandasAI is told "never a chart or plot" in a line before the question: PandasAI 3.0's `output_type` takes only one type.
+- A chart result is couldn't answer: v1 replies are text only.
+- A table result whose labels are in its index (a pandas groupby) gets them back as columns.
+- Only a blank text from PandasAI counts as a blank answer; a table whose header and cells are all empty strings gets an answer with an empty result.
+
+## Verified lane
+- `total_users` counts distinct `user_id` in `public.users` (all accounts ever created, the same as the row count); `total_revenue` sums `amount_usd` of payments before 2026-09-25, the day after the analysis date. The spec gave only "all user accounts" and "all revenue to the analysis date".
+
+## Output
+- The label in the lane result is the emoji alone (`"🔍"` or `"✅"`); Output maps it to the label line.
+- "I read this as:" is followed by the rewrite on the same line; a blank line separates it from the result, as before "Based on:".
+- "Based on" lists the tables the lane returned, each in code format. The query message shows the SQL with PandasAI's table names (`payments`); several queries are joined with `;`. It is "*Query:*" on its own line, then a code block, logged as `kind=query`, and skipped when the query is empty.
+- The analysis date is in the footer of answers only, not of the couldn't-answer reply, which has no data to date.
+- Numbers: zero never shows as `-0`; rates show as PandasAI computed them (0.5332, not 53.32%).
+- Table cells: booleans and text as they are, a date with no time without it (2026-08-01), a list as it is, an empty cell (NaN or None) blank, and every number with thousands separators, a year in a number column too (2,026).
+- A one-cell table shows as `name: value`, unless its column has no name (a pandas Series gives `0`); it counts as text for the cut.
+- A table whose cells are all empty (a SUM over a period with no rows gives NULL) is an empty period, like a NaN or no rows: "No data for that period.", also for a question with no period. A table with some empty cells is data.
+- The cut note reads "_Showing 100 of 1,234 rows._", in italics under the table's code block. A result over 8,000 characters is cut at a line end (one line longer than that is cut mid-line); escaping for Slack after the cut can add a few characters.
