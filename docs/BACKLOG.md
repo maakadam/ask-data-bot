@@ -28,7 +28,8 @@ Its number isn't reused.
   a rate as a percent in a column whose name ends in `_pct`, and Output adds `%` to such a
   column. Output never guesses from the value.
 - **May touch:** `ask_data_bot/output/formatter.py`, the Engine's prompt
-  (`dated_question`), the rate measures in `ask_data_bot/knowledge/tables/`, tests,
+  (`dated_question`), `number_name` (a rate rounded by the generated code keeps its
+  `_pct` name), the rate measures in `ask_data_bot/knowledge/tables/`, tests,
   docs/MVP.md (Numbers), docs/DECISIONS.md, docs/build-assumptions.md.
 - **Out of scope:** Triage, the SQL guardrail, the verified lane, Block Kit; multiplying
   every number below 1 by 100.

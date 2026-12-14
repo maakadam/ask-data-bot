@@ -411,6 +411,17 @@ def test_engine_number_keeps_the_name_of_the_cell_it_came_from():
     assert outcome["result"].to_dict("list") == {"revenue_usd": [97036.0]}
 
 
+def test_engine_rate_rounded_in_python_keeps_its_pct_name():
+    # Review finding: a rate rounded by the generated code showed bare, so
+    # Output couldn't add the % sign.
+    cell = pd.DataFrame({"churn_rate_pct": [Decimal("0.83544")]})
+    engine, _, _ = make_fake_engine(NumberResponse(0.835), last_result=cell)
+
+    outcome = engine("Annual churn rate in August 2026.", ["public.payments"], [])
+
+    assert format_result(outcome["result"]) == "churn_rate_pct: 0.835%"
+
+
 TWO_QUERIES = ("SELECT SUM(amount_usd) AS revenue FROM payments", "SELECT 2")
 
 

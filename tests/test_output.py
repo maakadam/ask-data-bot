@@ -79,6 +79,11 @@ def test_format_result_table_gives_a_pct_column_a_percent_sign():
     assert lines[3].split() == ["monthly", "6"]  # an empty cell stays blank
 
 
+def test_format_result_pct_column_of_booleans_gets_no_percent_sign():
+    table = pd.DataFrame({"plan": ["a", "b"], "high_pct": [True, False]}, dtype=object)
+    assert "%" not in format_result(table)
+
+
 def test_format_result_leaves_a_list_cell_as_it_is():
     table = pd.DataFrame({"method": ["card", "paypal"], "ids": [[1, 2], [3]]})
     assert "[1, 2]" in format_result(table)

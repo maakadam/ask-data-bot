@@ -97,7 +97,8 @@ def format_cell(value, percent: bool = False):
     if pd.isna(value):
         return ""
     if isinstance(value, Number):
-        return format_number(value) + ("%" if percent else "")
+        sign = "%" if percent and not isinstance(value, bool) else ""
+        return format_number(value) + sign
     # A date without a time shows as 2026-08-01, not 2026-08-01 00:00:00.
     if isinstance(value, pd.Timestamp) and value == value.normalize():
         return value.date().isoformat()
@@ -144,7 +145,8 @@ def format_result(result) -> str:
     -------
     str
         ``NO_DATA`` for an empty period; a number formatted; a one-cell table
-        as ``name: value``; a number in a ``_pct`` column with a ``%``; any other table in a code block, cut at
+        as ``name: value``; a number in a ``_pct`` column with a ``%``; any
+        other table in a code block, cut at
         ``MAX_TABLE_ROWS`` rows. Anything over ``MAX_RESULT_CHARS`` is cut,
         with a note.
     """
