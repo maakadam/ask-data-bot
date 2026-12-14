@@ -43,8 +43,7 @@ ORDER BY device_type;
 ## 3.
 
 - **Question:** How many active users did we have last month?
-- **Correct answer:** 25,088 active users in August 2026 (201,247 sessions). The rolling
-  30-day MAU on 2026-08-31 is 25,037; also acceptable if the bot says that's what it used.
+- **Correct answer:** 25,088 active users in August 2026 (201,247 sessions).
 - **SQL:**
 
 ```sql
@@ -53,9 +52,6 @@ SELECT COUNT(DISTINCT user_id)    AS active_users,
 FROM public.sessions
 WHERE session_date >= DATE '2026-08-01'
   AND session_date <  DATE '2026-09-01';
-
--- rolling 30-day alternative
-SELECT mau FROM marts.user_activity_metrics WHERE date = DATE '2026-08-31';
 ```
 
 ## 4.
