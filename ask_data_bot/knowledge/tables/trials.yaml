@@ -26,12 +26,7 @@ measures:
     definition: >-
       converted_trials / matured_trials. Never divide by all trials or by trials with an outcome: trials still running would pull the rate down.
 
-rules: |
-  Rules:
-  - A period includes its start and excludes its end: started_at >= start AND started_at < end.
-  - Join another table only on the joins given with the question. Return only aggregates, never single rows. In the output, IDs may only be counted. WITH and window functions are fine.
-  - Never group by started_at, ends_at or outcome_at itself: group by DATE_TRUNC('day', 'week' or 'month', started_at) or started_at::date.
-  Notes:
+notes:
   - Cancels fall only on trial days 5 to 14 (day 1 is the start day); every conversion falls on the ends_at day.
 
 joins:

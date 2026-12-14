@@ -21,26 +21,22 @@ description: >-
 measures:
   - name: paid_subscriptions_at_period_start
     definition: >-
-      COUNT(subscription_id) with plan IN ('monthly', 'annual') AND start_date < period start AND (end_date IS NULL OR end_date >= period start). The denominator of every churn rate.
+      COUNT(subscription_id) on the paid plans asked about (monthly, annual or both; both when the question names none; never free) with start_date < period start AND (end_date IS NULL OR end_date >= period start).
   - name: churned_subscriptions
     definition: >-
       COUNT(subscription_id) of those paid subscriptions whose end_date falls in the period, up to the analysis date (end_date < DATE '2026-09-25'). Later end dates are scheduled cancellations, still active.
   - name: churn_rate
     definition: >-
-      churned_subscriptions / paid_subscriptions_at_period_start. Use it for annual plans; monthly churn is read from missed renewals in public.payments, which this table can't do on its own.
+      churned_subscriptions / paid_subscriptions_at_period_start, both counted on the same plans. Use it for annual plans; monthly churn is read from missed renewals in public.payments, which this table can't do on its own.
   - name: active_subscriptions
     definition: >-
       COUNT(subscription_id) with start_date < the day after AND (end_date IS NULL OR end_date >= the day after): the subscriptions active at the end of that day. start_date and end_date have a time of day, so compare with the next day, not the day itself.
 
-rules: |
-  Rules:
-  - Leave out subscriptions with start_date >= DATE '2026-09-25': they haven't started yet.
-  - Free plans never end: leave them out of churn and retention.
-  - Never read churn or active counts from status.
-  - Join another table only on the joins given with the question. Return only aggregates, never single rows. In the output, IDs may only be counted. WITH and window functions are fine.
-  - Never group by start_date or end_date itself: group by DATE_TRUNC('month', start_date), start_date::date or EXTRACT(YEAR FROM start_date).
-  Notes:
-  - Bulk start days are blocks, not organic signups; say so when one enters a comparison: 2025-09-17 (1,385 paid), 2026-07-30 (403 paid) and 2026-09-25 (582 paid, after the analysis date).
+rules:
+  - "Free plans never end: leave them out of churn and retention."
+
+notes:
+  - "Bulk start days are blocks, not organic signups: 2025-09-17 (1,385 paid), 2026-07-30 (403 paid) and 2026-09-25 (582 paid, after the analysis date)."
 
 joins:
   - column: user_id

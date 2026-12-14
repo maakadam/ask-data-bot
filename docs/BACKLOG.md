@@ -21,26 +21,6 @@ as given, so 6 and 7 keep theirs. Item 8 (PandasAI in a Docker sandbox) left v1 
 docs/MVP.md: running without it is an accepted risk (MVP, Engine), and it is the later fix.
 Its number isn't reused.
 
-## 22. Eval set
-
-- **Goal:** an honest score for the bot and one clear fix, with the course's eval kit
-  (`Future-Proof-DS/slackbot-eval`) copied into `eval/`. Three steps, one PR each:
-  1. `feature/eval-kit`: the kit in `eval/`, `ask_bot()` in `eval/connect.py` calls the bot's
-     graph directly (no Slack); no live calls.
-  2. `docs/eval-ground-truth`: 15 own questions next to the 5 starters (the five in
-     tests/test-questions.md first), expected answers worked out with SQL on the data, not from
-     the bot; a baseline run.
-  3. `fix/…`: the failure that matters most, fixed in a general way (no note for one
-     question); a re-run and a short note on what failed, why, and which questions moved.
-- **May touch:** `eval/`, `ask_data_bot/main.py` (step 1), the code the fix needs (step 3),
-  tests, docs.
-- **Out of scope:** LangSmith or any outside tracing; LLM-graded checks; new dependencies.
-- **Done when:**
-  - `poetry run python eval/run_eval.py` runs all 20 questions, and importing `eval/connect.py`
-    starts nothing.
-  - Baseline and after-fix runs are in `eval/runs/`, checked for personal data.
-  - The fix and its note are in its PR and in docs/DECISIONS.md.
-
 ## 19. Block Kit replies (stretch, optional)
 
 - **Branch:** `feature/block-kit`
@@ -62,6 +42,9 @@ Found in Acceptance, left for the eval set (user's choice, 2026-12-14):
 - Question 4 got "couldn't answer" once (the Engine gave no answer, `step=engine
   decision=no_answer`) and was answered correctly when asked again. The log doesn't say
   which of the Engine's no-answer cases it was.
+- Idea (user, 2026-12-14): a more technical handoff to the Engine, a second field from Triage
+  naming the measure, columns and filters, next to the readable rewrite ("I read this as").
+  Decide once an eval run shows the Engine misreading a rewrite.
 - Hand checks not run live: revenue by region last month (joins), revenue per day last month
   (shown whole), revenue per day since January 2026 (cut at 100 rows), revenue in 2021 (no
   data), each payment method's share of revenue last month.
@@ -90,3 +73,4 @@ this file. Before the backlog: graph skeleton with real Intake and Output (PR #4
 - **18. Grader access (PR #25):** a README for graders, and lean docs that describe the bot as built.
 - **6. Acceptance (PR #26):** the five test questions match "When v1 is done" in docs/MVP.md (2026-12-14); no fixes needed.
 - **21. Make the repo lean (PRs #28–#31):** shorter docstrings, fewer backstops, merged tests and shorter docs, with the same v1 behaviour.
+- **22. Eval set (PRs #32, #37, #39):** the course's eval kit with 15 own questions; questions needing `public.subscriptions` now answer (issue #33, general fixes); 12/20 → 15/20 before the churn wording fix.

@@ -1,8 +1,14 @@
 """Tests for the Engine guardrails (check_sql). Offline, made-up queries."""
 
+import copy
+
 import pytest
 
-from ask_data_bot.engine.guardrails import GuardrailError, check_sql
+from ask_data_bot.engine.guardrails import (
+    GuardrailError,
+    check_sql,
+    without_comments,
+)
 
 PAYMENTS = {"payments", "public.payments"}
 USERS = {"users", "public.users"}
@@ -261,3 +267,79 @@ def test_check_sql_blocks_group_by_on_a_raw_timestamp(sql):
 def test_check_sql_blocks_each_rule(sql, rule):
     with pytest.raises(GuardrailError, match=rule):
         check_sql(sql, *PAYMENTS_VIEW)
+
+
+@pytest.mark.parametrize(
+    "sql, views, tag",
+    [
+        ("SELECT FROM WHERE (", PAYMENTS_VIEW, "parse"),
+        ("SELECT 1; SELECT 2", PAYMENTS_VIEW, "one_statement"),
+        ("DELETE FROM payments", PAYMENTS_VIEW, "select_only"),
+        ("SELECT COUNT(*) FROM payments WHERE payment_date < NOW()", PAYMENTS_VIEW,
+         "current_date"),
+        ("SELECT COUNT(*) FROM public.users", PAYMENTS_VIEW, "tables"),
+        ("SELECT COUNT(*) FROM payments p, users u", REGION_VIEWS, "join"),
+        ("SELECT * FROM payments", PAYMENTS_VIEW, "star"),
+        ("SELECT amount_usd FROM payments", PAYMENTS_VIEW, "aggregates"),
+        ("SELECT ARRAY_AGG(payment_id) FROM payments", PAYMENTS_VIEW, "ids"),
+        ("SELECT COUNT(*) FROM users GROUP BY signup_date", USERS_VIEW,
+         "timestamp_group"),
+    ],
+)
+def test_check_sql_names_the_broken_rule_for_the_log(sql, views, tag):
+    with pytest.raises(GuardrailError) as raised:
+        check_sql(sql, *views)
+    assert raised.value.rule == tag
+
+
+def test_without_comments_keeps_the_query_and_drops_its_comments():
+    sql = (
+        "-- active paid subscriptions\n"
+        "SELECT COUNT(subscription_id) AS n FROM subscriptions\n"
+        "WHERE plan IN ('monthly', 'annual') -- paid only\n"
+        "  AND (end_date IS NULL OR end_date >= DATE '2026-09-25') /* active */"
+    )
+
+    cleaned = without_comments(sql)
+
+    assert "--" not in cleaned and "/*" not in cleaned
+    assert "paid only" not in cleaned
+    assert " ".join(cleaned.split()) == (
+        "SELECT COUNT(subscription_id) AS n FROM subscriptions WHERE plan IN "
+        "('monthly', 'annual') AND ( end_date IS NULL OR end_date >= "
+        "CAST('2026-09-25' AS DATE) )"
+    )
+
+
+def test_without_comments_leaves_a_query_without_comments_as_it_is():
+    # Review finding: rewriting changed DATE_PART into EXTRACT (numeric).
+    sql = "SELECT AVG(DATE_PART('day', ends_at - started_at)) AS d FROM trials"
+    assert without_comments(sql) == sql
+
+
+def test_without_comments_keeps_the_functions_of_a_commented_query():
+    # Read as PandasAI reads it (no dialect): only the comments go.
+    sql = "SELECT AVG(DATE_PART('day', ends_at - started_at)) AS d FROM trials -- x"
+    assert "DATE_PART('day'" in without_comments(sql)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT SUM(amount_usd) AS revenue FROM payments;\n-- paid only",
+        ";SELECT SUM(amount_usd) AS revenue FROM payments -- all time",
+    ],
+)
+def test_a_stray_semicolon_with_a_comment_passes_and_is_cleaned(sql):
+    # Review findings: a comment after the last ";" counted as a second
+    # statement; a leading ";" crashed the comment step.
+    check_sql(sql, *PAYMENTS_VIEW)
+    cleaned = without_comments(sql)
+    assert " ".join(cleaned.split()) == (
+        "SELECT SUM(amount_usd) AS revenue FROM payments"
+    )
+
+
+def test_guardrail_error_can_be_copied():
+    # Review finding: copy and pickle rebuild an error from its message only.
+    assert copy.copy(GuardrailError("Some message.")).rule == "other"

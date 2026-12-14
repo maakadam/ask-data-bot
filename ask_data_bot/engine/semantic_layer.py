@@ -31,13 +31,20 @@ class EngineDataset(TypedDict):
 
 
 def build_description(table: dict) -> str:
-    """Build the description PandasAI shows the LLM: description, measures, rules."""
+    """Build the description PandasAI shows the LLM: description, measures, rules.
+
+    Only this table's own rules: the general ones are said once, with the
+    question (``dated_question``). The ``notes`` are for people and aren't sent.
+    """
     lines = [" ".join(table["description"].split())]
     lines.append("Measures (use these definitions):")
     for measure in table["measures"]:
         definition = " ".join(measure["definition"].split())
         lines.append(f"- {measure['name']} = {definition}")
-    return "\n".join(lines) + "\n" + table["rules"]
+    if table.get("rules"):
+        lines.append("Rules:")
+        lines.extend(f"- {rule}" for rule in table["rules"])
+    return "\n".join(lines)
 
 
 def load_datasets(connection: dict) -> dict[str, EngineDataset]:

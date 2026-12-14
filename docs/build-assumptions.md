@@ -33,6 +33,7 @@ One line each: assumptions not covered by the prompt or docs. Decisions with the
 - Each `summary` is the table's `index.yaml` description, trimmed only of what one table can't give; the rest is word for word, users' "break any metric down by region" included.
 - Three description sentences became named measures (`churn_rate`, `active_subscriptions`, `trial_conversion_rate`), so Triage sees them; the names are ours. `active_subscriptions` counts `subscription_id` and compares with the day after, since `start_date` has a time of day.
 - Left out: subscriptions' `tenure_band` (its period start is filled in per query) and the note on 235 paid subscriptions with no payments (a count on payments alone never includes them).
+- Churn's denominator counts the paid plans the question asks about, not always monthly and annual, so an annual churn rate compares annual with annual (issue #33: an annual-only numerator over all paid plans gave ~1/10 of the rate). The LLM is trusted to read "the plans asked about".
 - Each join is written in the file of its `from` table, with the index's kind (`many_to_one`, `one_to_one`).
 - The users' Engine description says it breaks any metric down by region or signup device through the joins.
 
@@ -41,11 +42,13 @@ One line each: assumptions not covered by the prompt or docs. Decisions with the
 - "No GROUP BY on a raw timestamp" blocks only a key that is the timestamp column itself (by name, alias or position) in the outer GROUP BY; any truncation, a cast, `EXTRACT` or `TO_CHAR` passes.
 - A join key in `ON` must name its table or alias on both sides (`u.user_id = s.user_id`); a bare `user_id` can't be checked, so the join is blocked and PandasAI retries with the keys in the error.
 - A GROUP BY key and a selected column are the same when their names match and their tables match or one has none (`u.country` and `country`).
-- The code doesn't check that the tables Triage named connect through the joins; without a join, the question says to use one query per table, and the guardrail blocks any join between them.
+- The Engine links each table Triage named to the ones before it by the shortest chain of joins (ties broken by table name) and adds the tables on it. A table no chain reaches stays on its own: the question then says to use one query per table, and the guardrail blocks any join to it. The added tables' joins are allowed, not required, so the LLM may still run one query per table. "Based on" lists Triage's tables and only the added ones a query read. Two tables that both join a third with several rows per key (sessions and payments through users) can repeat rows if joined in one query; only the prompt's line warns about it, no check (as for any join Triage names itself).
 - PandasAI is told "never a chart or plot" in a line before the question: PandasAI 3.0's `output_type` takes only one type.
 - A chart result is couldn't answer: v1 replies are text only.
 - A table result whose labels are in its index (a pandas groupby) gets them back as columns.
 - Only a blank text from PandasAI counts as a blank answer; a table whose header and cells are all empty strings gets an answer with an empty result.
+- Comments are taken out only when the query has `--` or `/*`, read without a dialect as PandasAI reads it, so its functions stay as written. A `--` inside a string literal still gets the query refused by PandasAI's own check (no v1 question needs one).
+- The Engine's log line names each failed run's error by the guardrail rule it broke or by its type, never by its message (a database error can quote data). Only errors from running the generated code are counted; one from reading the result's type shows as the step's own error when it is the last.
 
 ## Verified lane
 - `total_users` counts distinct `user_id` in `public.users` (all accounts ever created, the same as the row count); `total_revenue` sums `amount_usd` of payments before 2026-09-25, the day after the analysis date. The spec gave only "all user accounts" and "all revenue to the analysis date".

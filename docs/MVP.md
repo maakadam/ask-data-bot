@@ -20,7 +20,7 @@ get better by removing limits that v1 put in.
 |---|---|
 | Flow | Intake → Triage → Engine **or** Metrics → Output |
 | Triage paths | Answer or refuse ("we don't have that data") |
-| Exploratory lane (Engine) | PandasAI on the tables Triage picks, joins included, no confirm step. Labelled 🔍 |
+| Exploratory lane (Engine) | PandasAI on the tables Triage picks and the tables that connect them, joins included, no confirm step. Labelled 🔍 |
 | Verified lane (Metrics) | Three stored metrics (total users, total revenue, revenue last month), no parameters, no LLM. Labelled ✅ |
 | Data | The five `public` base tables: `payments`, `users`, `sessions`, `subscriptions` and `trials`, one file each in `knowledge/tables/`, read by Triage and the Engine. The marts and ml tables are out of scope |
 | Thread context | Not used |
@@ -152,23 +152,26 @@ Not needed for v1, and never holds up acceptance; added only if the user decides
   | `reason`: why it was refused | empty | empty | ✓ |
 
   Metrics reads only `metric`: no question text reaches its query.
-- **The Engine gets only the tables Triage named.** A missed table ends in "couldn't
-  answer", which shows in testing, rather than a wrong table giving a wrong number.
+- **The Engine gets the tables Triage named, plus the tables needed to join them.** The
+  code adds them from the joins in the table files (payments and users get subscriptions).
+  Any other missed table ends in "couldn't answer", which shows in testing, rather than a
+  wrong table giving a wrong number.
 
 ### Engine
 
-- **In:** PandasAI 3.0.0 with gpt-4.1-mini on the tables Triage named: one dataframe per
-  table, joined only on the keys in the table files. A fresh agent per question. It gets the
+- **In:** PandasAI 3.0.0 with gpt-4.1-mini on the tables Triage named and those that connect
+  them: one dataframe per table, joined only on the keys in the table files. A fresh agent per question. It gets the
   rewritten question, Triage's assumptions and the analysis date, and returns the lane
   result (🔍).
 - **A table file for every v1 table**, shared with Triage: columns, ID and date columns,
-  measures, rules and joins. Their rules match the guardrail below.
+  measures, the table's own rules and joins. The rules for every table are given once with
+  the question and match the guardrail below. Notes for people aren't sent.
 - **Brakes kept:**
   - The read-only database role.
   - No rows in the LLM prompt (PandasAI's sample of each table stays empty).
   - An answer only if at least one checked query ran.
 - **The SQL guardrail, simple.** Every query PandasAI writes must be:
-  - one SELECT, on the tables Triage named only, joined only on the keys in their table
+  - one SELECT, on the Engine's tables only, joined only on the keys in their table
     files;
   - aggregates only: every output column is an aggregate or a GROUP BY key, and `*` only
     in `COUNT(*)`;

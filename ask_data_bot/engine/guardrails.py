@@ -17,7 +17,14 @@ CURRENT_TIME_FUNCTIONS = (exp.CurrentDate, exp.CurrentTimestamp, exp.CurrentTime
 
 
 class GuardrailError(Exception):
-    """A query broke a guardrail; the message is an instruction for the LLM's retry."""
+    """A query broke a guardrail; the message is an instruction for the LLM's retry.
+
+    ``rule`` names the broken rule in one word, for the log.
+    """
+
+    def __init__(self, message: str, rule: str = "other"):
+        super().__init__(message)
+        self.rule = rule
 
 
 def table_name(table: exp.Table) -> str:
@@ -199,8 +206,28 @@ def check_joins(query: exp.Select, ctes: dict, join_keys: set) -> None:
                 raise GuardrailError(
                     "Join two tables only on the keys given with the question, "
                     "written with their table names or aliases: "
-                    f"{'; '.join(keys) or 'none, so never join these tables'}."
+                    f"{'; '.join(keys) or 'none, so never join these tables'}.",
+                    "join",
                 )
+
+
+def without_comments(sql: str) -> str:
+    """Return a query that passed ``check_sql`` without its SQL comments.
+
+    PandasAI 3.0.0 refuses any query with a comment as malicious: its keyword
+    check matches ``--`` and ``/* */``. The LLM often explains its filters in
+    comments, and a retry doesn't learn why it was refused. A query without
+    either is returned as it is. Otherwise it's read as PandasAI reads it (no
+    dialect), so only the comments change, not the functions.
+    """
+    if "--" not in sql and "/*" not in sql:
+        return sql
+    statements = [
+        statement
+        for statement in sqlglot.parse(sql)
+        if statement and not isinstance(statement, exp.Semicolon)
+    ]
+    return statements[0].sql(dialect="postgres", comments=False, pretty=True)
 
 
 def check_sql(
@@ -233,19 +260,25 @@ def check_sql(
         If the query breaks a rule.
     """
     try:
-        statements = [s for s in sqlglot.parse(sql, read="postgres") if s]
+        # A comment after the last ";" parses as a statement of its own.
+        statements = [
+            s
+            for s in sqlglot.parse(sql, read="postgres")
+            if s and not isinstance(s, exp.Semicolon)
+        ]
     except sqlglot.errors.ParseError as error:
-        raise GuardrailError("The query could not be parsed.") from error
+        raise GuardrailError("The query could not be parsed.", "parse") from error
     if len(statements) != 1:
-        raise GuardrailError("Send exactly one SQL statement.")
+        raise GuardrailError("Send exactly one SQL statement.", "one_statement")
     query = statements[0]
     if not isinstance(query, exp.Select):
-        raise GuardrailError("Only a single SELECT is allowed.")
+        raise GuardrailError("Only a single SELECT is allowed.", "select_only")
 
     if query.find(*CURRENT_TIME_FUNCTIONS):
         raise GuardrailError(
             "Don't use CURRENT_DATE or NOW(): use the analysis date given with "
-            "the question."
+            "the question.",
+            "current_date",
         )
 
     ctes = {cte.alias.lower(): cte.this for cte in query.find_all(exp.CTE)}
@@ -258,7 +291,8 @@ def check_sql(
         if name not in allowed:
             raise GuardrailError(
                 f"Only the tables {', '.join(sorted(table_names))} may be "
-                f"queried, not {name}."
+                f"queried, not {name}.",
+                "tables",
             )
     check_joins(query, ctes, join_keys)
 
@@ -272,7 +306,9 @@ def check_sql(
     for position, projection in enumerate(query.expressions, start=1):
         for star in projection.find_all(exp.Star):
             if not star.find_ancestor(exp.Count):
-                raise GuardrailError("Don't select *: name the columns to aggregate.")
+                raise GuardrailError(
+                    "Don't select *: name the columns to aggregate.", "star"
+                )
         if (
             check_columns
             and not has_aggregate(projection)
@@ -281,7 +317,8 @@ def check_sql(
             raise GuardrailError(
                 "Only aggregates may be returned: every selected column must be "
                 "an aggregate or a GROUP BY key, or come from a WITH part or "
-                "subquery that aggregates."
+                "subquery that aggregates.",
+                "aggregates",
             )
         for column in projection.find_all(exp.Column):
             if column.name.lower() in id_columns and not column.find_ancestor(
@@ -289,7 +326,8 @@ def check_sql(
             ):
                 raise GuardrailError(
                     f"The ID column {column.name} may only be counted in the "
-                    f"output, for example COUNT(DISTINCT {column.name})."
+                    f"output, for example COUNT(DISTINCT {column.name}).",
+                    "ids",
                 )
 
     for key in keys:
@@ -300,5 +338,6 @@ def check_sql(
                 raise GuardrailError(
                     f"Don't group by the raw timestamp {grouped.name}: group by "
                     f"DATE_TRUNC('day', {grouped.name}), {grouped.name}::date or "
-                    "the like, and repeat that expression in GROUP BY."
+                    "the like, and repeat that expression in GROUP BY.",
+                    "timestamp_group",
                 )

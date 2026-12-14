@@ -12,7 +12,10 @@ with our own keys, which PandasAI ignores:
 - `summary`: what the table is for. Triage matches questions on it.
 - `measures`: a `name` and a `definition` each. Triage and the Engine both
   see them.
-- `rules`: the query rules and notes for the Engine, as text.
+- `rules` (optional): this table's own query rules for the Engine, one line
+  each. Rules for every table are given once with the question
+  (`dated_question` in `ask_data_bot/engine/reasoner.py`), not here.
+- `notes` (optional): facts for people, one line each. Not sent to any LLM.
 - `role: id` on a column: an ID, which a query may only count.
 - `joins` (optional): the joins from this table, each a `column` of this table,
   the column it joins `to` (`schema.table.column`) and its `kind`
@@ -23,12 +26,13 @@ with our own keys, which PandasAI ignores:
 
 Triage shows each table's `table`, `summary`, measures and columns. The
 Engine builds the description PandasAI shows its LLM from `description`, a
-Measures section and `rules` (`build_description` in
+Measures section and the `rules` (`build_description` in
 `ask_data_bot/engine/semantic_layer.py`).
 
 No connection in the files: the Engine adds the read-only login from env vars.
 No double quotes in `description`, `measures` or `rules`: PandasAI puts the
-description inside a double-quoted attribute.
+description inside a double-quoted attribute. Quote a rule or note that holds
+`: `, or YAML reads it as a key and value.
 
 `summary` mustn't promise data this table can't give alone (no other table's
 measures, no trial days on sessions): Triage would match it and the Engine

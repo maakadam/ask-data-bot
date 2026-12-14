@@ -16,13 +16,15 @@ from pandasai.core.response import (
     StringResponse,
 )
 from pandasai.exceptions import CodeExecutionError
+from pandasai.helpers.sql_sanitizer import is_sql_query_safe
 
-from ask_data_bot.engine.guardrails import GuardrailError
+from ask_data_bot.engine.guardrails import GuardrailError, without_comments
 from ask_data_bot.output.formatter import format_result
 from ask_data_bot.engine.reasoner import (
     GuardedAgent,
     join_keys,
     make_engine,
+    with_connecting_tables,
     raw_result,
 )
 
@@ -177,7 +179,7 @@ def test_guarded_agent_runs_a_join_over_its_tables(local_join_agent):
         "monthly": 22.0,
         "annual": 100.0,
     }
-    assert agent.queries == [sql]
+    assert agent.queries == [without_comments(sql)]
 
 
 def test_guarded_agent_runs_and_records_an_allowed_query(local_agent):
@@ -190,7 +192,7 @@ def test_guarded_agent_runs_and_records_an_allowed_query(local_agent):
         "card": 22.0,
         "paypal": 100.0,
     }
-    assert agent.queries == [sql]
+    assert agent.queries == [without_comments(sql)]
 
 
 def test_guarded_agent_blocks_a_join_on_other_columns(local_join_agent):
@@ -204,6 +206,24 @@ def test_guarded_agent_blocks_a_join_on_other_columns(local_join_agent):
     with pytest.raises(GuardrailError, match="only on the keys"):
         agent._execute_sql_query(sql)
     assert agent.queries == []
+
+
+def test_guarded_agent_runs_a_query_with_comments(local_agent):
+    # PandasAI refuses any query with a comment as malicious: issue #33.
+    agent, name = local_agent
+    sql = (
+        "-- revenue by method\n"
+        f"SELECT method, SUM(amount_usd) AS revenue FROM {name} "
+        "/* all time */ GROUP BY method -- grouped"
+    )
+
+    result = agent._execute_sql_query(sql)
+
+    assert dict(zip(result["method"], result["revenue"])) == {
+        "card": 22.0,
+        "paypal": 100.0,
+    }
+    assert "--" not in agent.queries[0] and "/*" not in agent.queries[0]
 
 
 def test_guarded_agent_runs_the_code(local_agent):
@@ -238,7 +258,21 @@ def test_guarded_agent_keeps_only_the_last_runs_queries(local_agent):
         agent.execute_code(failing)
     agent.execute_code(retry)
 
-    assert agent.queries == [good]
+    assert agent.queries == [without_comments(good)]
+
+
+def test_guarded_agent_counts_tries_and_names_each_error(local_agent):
+    # The log shows why each try failed: the guardrail rule, else the type.
+    agent, name = local_agent
+    breaks_a_rule = f"execute_sql_query('SELECT payment_id FROM {name}')"
+    crashes = "result = 1 / 0"
+
+    for code in (breaks_a_rule, crashes):
+        with pytest.raises(CodeExecutionError):
+            agent.execute_code(code)
+
+    assert agent.tries == 2
+    assert agent.errors == ["aggregates", "ZeroDivisionError"]
 
 
 def test_guarded_agent_blocks_a_query_before_it_runs(local_agent):
@@ -267,13 +301,15 @@ class FakeDataFrame:
 class FakeAgent:
     """Returns a fixed response and records the question it got."""
 
-    def __init__(self, response, queries, last_result=None):
+    def __init__(self, response, queries, last_result=None, errors=()):
         self.response = response
         self.planned_queries = queries
         self.planned_result = last_result
         self.queries = []
         self.last_result = None
         self.question = None
+        self.errors = list(errors)
+        self.tries = len(self.errors) + 1
 
     def chat(self, question):
         self.question = question
@@ -329,14 +365,17 @@ def fake_datasets():
 
 
 def make_fake_engine(
-    response, queries=("SELECT SUM(amount_usd) FROM payments",), last_result=None
+    response,
+    queries=("SELECT SUM(amount_usd) FROM payments",),
+    last_result=None,
+    errors=(),
 ):
     """Return an engine_fn on fake tables, and the fake parts to inspect.
 
     The agent records the datasets it was built with as ``datasets``.
     """
     datasets = fake_datasets()
-    agent = FakeAgent(response, queries, last_result)
+    agent = FakeAgent(response, queries, last_result, errors)
     agent.datasets = None
 
     def agent_factory(in_play):
@@ -523,10 +562,16 @@ def test_engine_three_tables_get_both_joins():
 
 
 def test_engine_says_when_tables_have_no_join():
-    # Review finding: with no join line, the LLM made one up.
-    engine, _, agent = make_fake_engine(NumberResponse(1234.0))
+    # Review finding: with no join line, the LLM made one up. Since the
+    # connecting tables are added, only a table no join reaches gets this.
+    datasets = {
+        **fake_datasets(),
+        "public.trials": fake_dataset("public.trials", {"trial_id"}, set()),
+    }
+    agent = FakeAgent(NumberResponse(1234.0), ("SELECT 1",))
+    engine = make_engine(datasets, agent_factory=lambda in_play: agent)
 
-    engine("Revenue and sessions.", ["public.payments", "public.sessions"], [])
+    engine("Revenue and trials.", ["public.payments", "public.trials"], [])
 
     assert "Join the tables only on these keys:" not in agent.question
     assert "These tables have no join between them: never join them" in agent.question
@@ -565,3 +610,161 @@ def test_engine_gets_triage_assumptions_only_when_there_are_some(assumptions):
     assert ("- Revenue means payments." in agent.question) == bool(assumptions)
     assert ("assumptions" in agent.question) == bool(assumptions)
     assert agent.question.endswith("Question: Total revenue in August 2026.")
+
+
+@pytest.mark.parametrize(
+    "response, queries, why",
+    [
+        (ErrorResponse(), QUERY, "error_response"),
+        (NumberResponse(1234), (), "no_query"),
+        (ChartResponse("exports/charts/c.png", ""), QUERY, "chart_or_blank"),
+        (StringResponse(" "), QUERY, "chart_or_blank"),
+    ],
+)
+def test_engine_logs_why_it_gave_no_answer(response, queries, why):
+    engine, _, _ = make_fake_engine(
+        response, queries=queries, errors=("ids", "join")
+    )
+
+    outcome = engine("How many payments?", ["public.payments"], [])
+
+    assert outcome["log"] == {
+        "added": "-",
+        "tries": 3,
+        "errors": "ids,join",
+        "why": why,
+    }
+
+
+def test_engine_logs_its_tries_with_an_answer():
+    engine, _, _ = make_fake_engine(NumberResponse(1234.0), errors=("aggregates",))
+
+    outcome = engine("How many payments?", ["public.payments"], [])
+
+    assert outcome["ok"] is True
+    assert outcome["log"] == {"added": "-", "tries": 2, "errors": "aggregates"}
+
+
+def test_a_query_without_comments_passes_pandasais_own_check():
+    # Issue #33: pandasai 3.0.0's SQL loader refuses a commented query as
+    # malicious (MaliciousQueryError), on every retry.
+    sql = (
+        "SELECT COUNT(subscription_id) AS n FROM subscriptions "
+        "WHERE plan IN ('monthly', 'annual') -- paid only"
+    )
+
+    assert not is_sql_query_safe(sql, "postgres")
+    assert is_sql_query_safe(without_comments(sql), "postgres")
+
+
+@pytest.mark.parametrize(
+    "named, expected",
+    [
+        # Already joined, or one table: nothing to add.
+        (["public.payments"], ["public.payments"]),
+        (
+            ["public.payments", "public.subscriptions"],
+            ["public.payments", "public.subscriptions"],
+        ),
+        # Payments reaches users only through subscriptions (issue #33).
+        (
+            ["public.payments", "public.users"],
+            ["public.payments", "public.users", "public.subscriptions"],
+        ),
+        (
+            ["public.users", "public.payments"],
+            ["public.users", "public.payments", "public.subscriptions"],
+        ),
+        # Two steps: sessions to payments through users and subscriptions.
+        (
+            ["public.sessions", "public.payments"],
+            [
+                "public.sessions",
+                "public.payments",
+                "public.subscriptions",
+                "public.users",
+            ],
+        ),
+    ],
+)
+def test_with_connecting_tables_adds_the_tables_on_the_join_path(named, expected):
+    assert with_connecting_tables(named, fake_datasets()) == expected
+
+
+def test_with_connecting_tables_leaves_a_table_no_join_reaches():
+    datasets = {
+        **fake_datasets(),
+        "public.trials": fake_dataset("public.trials", {"trial_id"}, set()),
+    }
+
+    tables = with_connecting_tables(["public.payments", "public.trials"], datasets)
+
+    assert tables == ["public.payments", "public.trials"]
+
+
+def test_engine_adds_the_connecting_table_and_its_joins():
+    # Revenue by region named without subscriptions: the Engine adds it.
+    join = (
+        "SELECT SUM(p.amount_usd) FROM payments p "
+        "JOIN subscriptions s ON s.subscription_id = p.subscription_id "
+        "JOIN users u ON u.user_id = s.user_id WHERE u.country = 'US'"
+    )
+    engine, _, agent = make_fake_engine(NumberResponse(1234.0), queries=(join,))
+
+    outcome = engine("Revenue from US users.", ["public.payments", "public.users"], [])
+
+    assert [d["view"] for d in agent.datasets] == [
+        "public.payments",
+        "public.users",
+        "public.subscriptions",
+    ]
+    assert outcome["tables"] == [
+        "public.payments",
+        "public.users",
+        "public.subscriptions",
+    ]
+    assert outcome["log"]["added"] == "public.subscriptions"
+    joins = [line for line in agent.question.splitlines() if " = " in line]
+    assert joins == [
+        "- payments.subscription_id = subscriptions.subscription_id (many to one)",
+        "- subscriptions.user_id = users.user_id (one to one)",
+    ]
+
+
+def test_engine_question_has_the_general_sql_rules_once():
+    # Said once here, not in every table's description; they match the
+    # guardrail (aggregates, IDs counted, no raw timestamp key, WITH allowed).
+    engine, _, agent = make_fake_engine(NumberResponse(1.0))
+
+    engine(
+        "Revenue by region.",
+        ["public.payments", "public.subscriptions", "public.users"],
+        [],
+    )
+
+    lines = agent.question.splitlines()
+    rules = lines[lines.index("SQL rules:") + 1 : lines.index("SQL rules:") + 6]
+    assert rules == [
+        "- A period includes its start and excludes its end: date >= start AND "
+        "date < end.",
+        "- Count only what happened by the analysis date (payments, signups, "
+        "sessions, starts): date < DATE '2026-09-25'. A later end_date is a "
+        "scheduled end: still active.",
+        "- Return only aggregates, never single rows. IDs only inside COUNT.",
+        "- Never group by a raw timestamp: use DATE_TRUNC('month', date), "
+        "date::date or EXTRACT(YEAR FROM date).",
+        "- WITH and window functions are fine.",
+    ]
+    assert agent.question.count("Return only aggregates") == 1
+
+
+def test_engine_based_on_leaves_out_an_added_table_no_query_read():
+    # Review finding: one query per table never read subscriptions.
+    queries = ("SELECT SUM(amount_usd) FROM payments", "SELECT COUNT(*) FROM users")
+    engine, _, agent = make_fake_engine(NumberResponse(1.0), queries=queries)
+
+    outcome = engine("Revenue and users.", ["public.payments", "public.users"], [])
+
+    assert len(agent.datasets) == 3
+    assert outcome["tables"] == ["public.payments", "public.users"]
+    assert outcome["log"]["added"] == "public.subscriptions"
