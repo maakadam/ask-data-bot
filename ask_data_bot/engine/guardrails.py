@@ -1,11 +1,7 @@
 """Engine guardrails: every query PandasAI writes is checked before it runs.
 
-Simple brakes against the LLM's own mistakes (docs/MVP.md, Engine), not
-hardening against an attacker. A query must be one SELECT on the tables
-Triage named, joined only on the keys in their table files; it returns only aggregates, shows ID columns only counted,
-doesn't group by a raw timestamp and doesn't read today's date. Everything
-else is allowed: WITH, window functions, any aggregate or function. The
-read-only database role is the backstop.
+Simple brakes against the LLM's own mistakes, not hardening against an
+attacker (docs/MVP.md, Engine); the read-only database role is the backstop.
 """
 
 import sqlglot
@@ -16,11 +12,7 @@ CURRENT_TIME_FUNCTIONS = (exp.CurrentDate, exp.CurrentTimestamp, exp.CurrentTime
 
 
 class GuardrailError(Exception):
-    """A query broke an Engine guardrail. The message says which rule.
-
-    PandasAI shows the message to the LLM when it retries, so it is written
-    as an instruction.
-    """
+    """A query broke a guardrail; the message is an instruction for the LLM's retry."""
 
 
 def table_name(table: exp.Table) -> str:
@@ -29,17 +21,7 @@ def table_name(table: exp.Table) -> str:
 
 
 def is_group_key(projection: exp.Expression, position: int, keys: list) -> bool:
-    """Say whether GROUP BY names this column: by expression, alias or position.
-
-    Parameters
-    ----------
-    projection : sqlglot.exp.Expression
-        One column of the SELECT list, with its alias if it has one.
-    position : int
-        Its position in the SELECT list, counted from 1.
-    keys : list of sqlglot.exp.Expression
-        The GROUP BY items.
-    """
+    """Say whether GROUP BY names this column: by expression, alias or position."""
     for key in keys:
         if (
             isinstance(key, exp.Literal)
@@ -68,11 +50,8 @@ def is_group_key(projection: exp.Expression, position: int, keys: list) -> bool:
 def has_aggregate(projection: exp.Expression) -> bool:
     """Say whether a selected column holds an aggregate.
 
-    An aggregate that is only the function of a window doesn't count, with
-    or without FILTER: ``COUNT(*) OVER ()`` gives a value on every row. After
-    a GROUP BY, ``SUM(SUM(amount_usd)) OVER ()`` still counts, through the
-    inner SUM. An aggregate in a subquery counts too, as docs/MVP.md drops
-    that rule: ``(SELECT SUM(amount_usd) FROM payments)`` is a column.
+    A window-only aggregate (``COUNT(*) OVER ()``) doesn't count: it gives a
+    value on every row. One in a subquery does.
     """
     for function in projection.find_all(exp.AggFunc):
         parent = function.parent
@@ -84,7 +63,7 @@ def has_aggregate(projection: exp.Expression) -> bool:
 
 
 def group_keys(select: exp.Select) -> list:
-    """Return a SELECT's GROUP BY items, also those in ROLLUP, CUBE and GROUPING SETS."""
+    """Return a SELECT's GROUP BY items, ROLLUP, CUBE and GROUPING SETS included."""
     group = select.args.get("group")
     if not group:
         return []
@@ -106,18 +85,8 @@ def aggregates_itself(select: exp.Select) -> bool:
 def reads_only_aggregates(select: exp.Select, ctes: dict, seen: tuple = ()) -> bool:
     """Say whether everything a SELECT reads from is already aggregated.
 
-    True when each part in its FROM and JOINs is a subquery or one of the
-    query's WITH parts that aggregates itself, or in turn reads only such
-    parts. A real table, or a function such as ``generate_series``, is not.
-
-    Parameters
-    ----------
-    select : sqlglot.exp.Select
-        The SELECT to look at.
-    ctes : dict of str to sqlglot.exp.Expression
-        The query's WITH parts, by name in lower case.
-    seen : tuple of str
-        The WITH parts already followed, so a loop ends.
+    Each FROM and JOIN part must be a subquery or WITH part that aggregates,
+    or in turn reads only such parts. ``seen`` stops a loop of WITH parts.
     """
     sources = [select.args["from"].this] if select.args.get("from") else []
     sources += [join.this for join in select.args.get("joins") or []]
@@ -143,9 +112,8 @@ def reads_only_aggregates(select: exp.Select, ctes: dict, seen: tuple = ()) -> b
 def grouped_expressions(key: exp.Expression, query: exp.Select) -> list:
     """Return what a GROUP BY key groups by: itself, and the column it names.
 
-    A key may name a selected column by position (``GROUP BY 1``) or by
-    alias. Postgres reads a plain name as a table column first, so the key
-    itself is always returned too.
+    The key itself is always included: Postgres reads a plain name as a table
+    column before an alias.
     """
     found = [key]
     if isinstance(key, exp.Literal) and not key.is_string and key.this.isdigit():
@@ -160,7 +128,7 @@ def grouped_expressions(key: exp.Expression, query: exp.Select) -> list:
 
 
 def is_table(source: exp.Expression, ctes: dict) -> bool:
-    """Say whether a FROM or JOIN part is a real table, not a WITH part or a function."""
+    """Say whether a FROM or JOIN part is a real table (not a WITH part or function)."""
     return (
         isinstance(source, exp.Table)
         and bool(source.name)
@@ -169,19 +137,10 @@ def is_table(source: exp.Expression, ctes: dict) -> bool:
 
 
 def joined_on_a_key(join: exp.Join, alias: str, tables: dict, join_keys: set) -> bool:
-    """Say whether a join links its table to an earlier table on a given key.
+    """Say whether a join links its table to an earlier one on an allowed key.
 
-    Parameters
-    ----------
-    join : sqlglot.exp.Join
-        The join, whose own part is a real table.
-    alias : str
-        The name the query uses for that table, in lower case.
-    tables : dict of str to str
-        The real tables of the SELECT so far, this one included: the name the
-        query uses for each, in lower case, to its bare table name.
-    join_keys : set of frozenset of str
-        The allowed joins, each a pair of ``table.column``.
+    ``tables`` maps each name the query uses (this one included) to its bare
+    table name; ``join_keys`` holds pairs of ``table.column``.
     """
     joined = tables[alias]
     if join.args.get("on"):
@@ -210,11 +169,9 @@ def joined_on_a_key(join: exp.Join, alias: str, tables: dict, join_keys: set) ->
 def check_joins(query: exp.Select, ctes: dict, join_keys: set) -> None:
     """Check that real tables are joined only on the given keys.
 
-    A join between two real tables needs an ``ON`` with one of the allowed
-    key pairs, both columns named with their table (``p.subscription_id =
-    s.subscription_id``), or ``USING`` on one. So a cross join, a comma join
-    or a join on other columns is blocked. A join to a WITH part, a subquery
-    or a function such as ``generate_series`` is free.
+    Two real tables need ``ON`` an allowed key pair, both sides named with
+    their table, or ``USING`` one. A join to a WITH part, subquery or function
+    is free.
 
     Raises
     ------
@@ -255,17 +212,13 @@ def check_sql(
     sql : str
         The query PandasAI wants to run.
     table_names : set of str
-        The names the query may use for the tables Triage named, in lower
-        case. Names of the query's own WITH parts are allowed too.
+        The tables Triage named, in lower case (WITH parts are allowed too).
     id_columns : set of str
-        The ID columns, in lower case. In the output they may only be
-        counted; in WHERE, JOIN and inner queries they may be used freely.
+        ID columns, in lower case: only counted in the output.
     time_columns : set of str
-        The timestamp columns, in lower case. GROUP BY may not use one raw.
+        Timestamp columns, in lower case: never a raw GROUP BY key.
     join_keys : set of frozenset of str, optional
-        The joins allowed between the tables, each a pair of
-        ``table.column`` in PandasAI's bare names and lower case. Two real
-        tables may be joined only on one of them.
+        Allowed joins, each a pair of ``table.column`` in lower case.
 
     Raises
     ------
