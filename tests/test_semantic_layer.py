@@ -52,11 +52,13 @@ def test_schema_has_columns_measures_and_no_joins():
     assert "renewal" not in schema.description
 
 
-def test_schema_descriptions_say_how_to_group_timestamps():
-    # Re-review R8: TO_CHAR and DATE() are blocked, so the prompt names what works.
+def test_schema_rules_match_the_guardrail():
+    # The guardrail allows WITH and window functions, and blocks a GROUP BY on
+    # the raw timestamp, so the prompt names what works instead.
     for dataset in load_datasets(FAKE_CONNECTION).values():
         description = dataset["df"].schema.description
-        assert "DATE_TRUNC" in description and "TO_CHAR" in description
+        assert "no WITH" not in description and "no window" not in description
+        assert "DATE_TRUNC" in description
 
 
 def test_schema_descriptions_have_no_double_quotes():

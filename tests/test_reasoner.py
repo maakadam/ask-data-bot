@@ -139,7 +139,7 @@ def test_guarded_agent_runs_and_records_an_allowed_query(local_agent):
     assert agent.queries == [sql]
 
 
-def test_guarded_agent_runs_checked_code(local_agent):
+def test_guarded_agent_runs_the_code(local_agent):
     agent, name = local_agent
     code = (
         f"df = execute_sql_query('SELECT SUM(amount_usd) AS total FROM {name}')\n"
