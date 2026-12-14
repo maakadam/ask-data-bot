@@ -23,26 +23,6 @@ as given, so 6 and 7 keep theirs. Item 8 (PandasAI in a Docker sandbox) left v1 
 docs/MVP.md: running without it is an accepted risk (MVP, Engine), and it is the later fix.
 Its number isn't reused.
 
-## 18. Grader access
-
-- **Branch:** `docs/grader-access`
-- **Goal:** the graders can test the bot themselves, and the docs describe the bot as built.
-- **Closes:** "docs/DECISIONS.md still describes the v1 build as it is": the final check
-  after the code items have updated their own entries.
-- **May touch:** README.md, docs/DECISIONS.md, docs/build-assumptions.md. Widened in the
-  build (user's choice, 2026-12-14): tests/test-questions.md, to drop question 3's rolling
-  30-day MAU from `marts`, which the README points graders to and v1 can't answer. Widened
-  again (user's choice): docs/DECISIONS.md cut to the decisions and their reasons, and the
-  done items in this file to one line each, so the docs are lean for hand-in.
-- **Out of scope:** hosting, a public URL, HTTP mode.
-- **Done when:**
-  - The README says how to run the bot (`poetry run python -m ask_data_bot.main`, Socket
-    Mode, no public URL), that it only answers while it runs, and how a grader asks a
-    question in the test channel.
-  - The graders are in the test channel, and the bot runs while they test (by hand).
-  - No entry in docs/DECISIONS.md still describes the old build (`V1_VIEWS`, "not in the bot
-    yet", no joins, the code check, the caps).
-
 ## 19. Block Kit replies (stretch, optional)
 
 - **Branch:** `feature/block-kit`
@@ -57,14 +37,16 @@ Its number isn't reused.
   - A long table is split so no section block holds more than 3,000 characters.
   - Offline tests with a fake Slack client; the smoke test still passes.
 
-## 6. Acceptance
+## For the evals (after v1)
 
-- **Branch:** `fix/...` per problem found.
-- **Goal:** v1 is done (see "When v1 is done" in docs/MVP.md).
-- **May touch:** whatever a failing test question points to, within v1 scope.
-- **Done when:** you ask the five questions in `tests/test-questions.md` in the test channel
-  and the replies match "When v1 is done" in docs/MVP.md. Issue #10 is closed once question 5
-  is refused.
+Found in Acceptance, left for the eval set (user's choice, 2026-12-14):
+
+- Question 4 got "couldn't answer" once (the Engine gave no answer, `step=engine
+  decision=no_answer`) and was answered correctly when asked again. The log doesn't say
+  which of the Engine's no-answer cases it was.
+- Hand checks not run live: revenue by region last month (joins), revenue per day last month
+  (shown whole), revenue per day since January 2026 (cut at 100 rows), revenue in 2024 (no
+  data), each payment method's share of revenue last month.
 
 ## Done
 
@@ -87,3 +69,5 @@ this file. Before the backlog: graph skeleton with real Intake and Output (PR #4
 - **15. No refusing caps (PR #22):** a long table is cut instead of refused, and an empty result gets its own reply.
 - **16. The public base tables (PR #23):** the five `public` base tables, from one file per table shared by Triage and the Engine.
 - **17. Joins in the Engine (PR #24):** a question can use several tables, joined only on the keys in the table files.
+- **18. Grader access (PR #25):** a README for graders, and lean docs that describe the bot as built.
+- **6. Acceptance (PR #26):** the five test questions match "When v1 is done" in docs/MVP.md (2026-12-14); no fixes needed.
