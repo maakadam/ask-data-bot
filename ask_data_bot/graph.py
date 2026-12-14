@@ -16,6 +16,7 @@ from ask_data_bot.output.formatter import (
     format_answer,
     format_blocked,
     format_couldnt_answer,
+    format_query,
     format_refusal,
 )
 
@@ -200,20 +201,21 @@ def make_graph(
         return update
 
     def output_node(state: BotState) -> dict:
-        """Fill the answer template."""
+        """Fill the answer template, and the query as a second message."""
         if state.get("engine_ok"):
             reply = format_answer(
+                state["label"],
+                state["rewritten_question"],
                 state["result"],
                 state["tables"],
-                state["query"],
                 state.get("assumptions", []),
                 state["question_id"],
             )
             log_step(state["question_id"], "output", "answer")
-        else:
-            reply = format_couldnt_answer(state["question_id"])
-            log_step(state["question_id"], "output", "couldnt_answer")
-        return {"reply": reply}
+            return {"reply": reply, "query_reply": format_query(state["query"])}
+        reply = format_couldnt_answer(state["question_id"])
+        log_step(state["question_id"], "output", "couldnt_answer")
+        return {"reply": reply, "query_reply": None}
 
     workflow = StateGraph(BotState)
 
