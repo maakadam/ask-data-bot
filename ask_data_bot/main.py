@@ -38,16 +38,12 @@ def read_connection() -> dict:
     }
 
 
-def main() -> None:
-    """Read the settings from env vars, build the graph and start the bot."""
-    load_dotenv()
-    logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s"
-    )
-    allowed_channels = parse_allowlist(os.environ.get("SLACK_ALLOWED_CHANNELS"))
-    if not allowed_channels:
-        logger.warning("SLACK_ALLOWED_CHANNELS is empty: the bot will post nowhere.")
+def build_graph(allowed_channels: set[str]):
+    """Build the bot's graph with the real LLM, PandasAI and database, no Slack.
 
+    Used by ``main()`` and by the eval (``eval/connect.py``). Reads the
+    OpenAI key and the database role from env vars.
+    """
     # ChatOpenAI reads OPENAI_API_KEY from the environment.
     llm = ChatOpenAI(model=TRIAGE_MODEL, temperature=0, timeout=30, max_retries=2)
     triage_fn = make_router(llm)
@@ -62,7 +58,20 @@ def main() -> None:
 
     metrics_fn = make_metrics(run_query)
 
-    graph = make_graph(triage_fn, engine_fn, metrics_fn, allowed_channels)
+    return make_graph(triage_fn, engine_fn, metrics_fn, allowed_channels)
+
+
+def main() -> None:
+    """Read the settings from env vars, build the graph and start the bot."""
+    load_dotenv()
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s"
+    )
+    allowed_channels = parse_allowlist(os.environ.get("SLACK_ALLOWED_CHANNELS"))
+    if not allowed_channels:
+        logger.warning("SLACK_ALLOWED_CHANNELS is empty: the bot will post nowhere.")
+
+    graph = build_graph(allowed_channels)
     app = make_app(graph, os.environ["SLACK_BOT_TOKEN"])
     SocketModeHandler(app, os.environ["SLACK_APP_TOKEN"]).start()
 
