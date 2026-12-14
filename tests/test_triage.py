@@ -26,7 +26,7 @@ from ask_data_bot.triage.router import (
     make_router,
 )
 from ask_data_bot.verified.metrics import METRICS
-from tests.test_graph import CHANNEL, fake_engine, make_event
+from tests.test_graph import CHANNEL, fake_engine, fake_metrics, make_event
 
 TABLES = [
     {"table": "public.payments", "description": "Revenue."},
@@ -570,7 +570,7 @@ def test_unknown_name_from_the_llm_raises():
 
 def build_with_router(llm):
     """Build the graph with the real Router on a fake LLM."""
-    return make_graph(make_router(llm, TABLES), fake_engine, {CHANNEL})
+    return make_graph(make_router(llm, TABLES), fake_engine, fake_metrics, {CHANNEL})
 
 
 def test_flow_answer_with_the_router():
@@ -578,6 +578,18 @@ def test_flow_answer_with_the_router():
     text = answer(graph, make_event("<@U000BOT> How much revenue last month?"))
     assert text.startswith("🔍")
     assert "`public.payments`" in text
+
+
+def test_flow_verified_with_the_router():
+    llm = FakeLLM(reply(["public.users"], route="verified", metric="total_users"))
+    text = answer(build_with_router(llm), make_event("<@U000BOT> How many users?"))
+    assert text.startswith("✅")
+
+
+def test_flow_failed_verified_check_goes_to_the_engine():
+    llm = FakeLLM(reply(["public.payments"], route="verified", metric="total_users"))
+    text = answer(build_with_router(llm), make_event("<@U000BOT> Revenue by method?"))
+    assert text.startswith("🔍")
 
 
 def test_flow_refusals_with_the_router():

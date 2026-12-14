@@ -1,4 +1,4 @@
-"""The bot's flow as a LangGraph graph: Intake → Triage → Engine → Output.
+"""The bot's flow as a LangGraph graph: Intake → Triage → Engine or Metrics → Output.
 
 One graph run per Slack mention. There is no checkpointer: the Slack thread is
 the only memory, so a reply in the thread is a new run.
@@ -59,11 +59,13 @@ class EngineResult(TypedDict):
 
 
 # The routes Triage may return. Anything else is treated as a Triage error.
-TRIAGE_ROUTES = ("exploratory", "refuse")
+TRIAGE_ROUTES = ("exploratory", "verified", "refuse")
 
 TriageFn = Callable[[str], TriageDecision]
 # Takes the rewritten question, the tables and Triage's assumptions.
 EngineFn = Callable[[str, list[str], list[str]], EngineResult]
+# Takes the metric ID: no question text reaches the stored query.
+MetricsFn = Callable[[str], EngineResult]
 
 
 class BotState(TypedDict, total=False):
@@ -79,6 +81,7 @@ class BotState(TypedDict, total=False):
     tables: list[str]
     rewritten_question: str
     assumptions: list[str]
+    metric: str
     engine_ok: bool
     label: str
     result: int | float | str | pd.DataFrame
@@ -95,15 +98,45 @@ def route_after_intake(state: BotState) -> str:
 
 
 def route_after_triage(state: BotState) -> str:
-    """Go to the Engine for an answer, otherwise end with the refusal."""
+    """Go to the Engine or Metrics for an answer, otherwise end with the refusal."""
     if state.get("route") == "exploratory":
         return "engine"
+    if state.get("route") == "verified":
+        return "metrics"
     return "end"
+
+
+def lane_update(state: BotState, outcome: EngineResult) -> dict:
+    """Turn a lane's result into state keys, the same for both lanes.
+
+    Parameters
+    ----------
+    state : BotState
+        The state so far, for Triage's assumptions.
+    outcome : EngineResult
+        What the Engine or Metrics returned.
+
+    Returns
+    -------
+    dict
+        The state keys Output reads.
+    """
+    return {
+        "engine_ok": bool(outcome["ok"]),
+        "label": str(outcome["label"]),
+        # Raw: Output formats it (a number or a table, not only text).
+        "result": outcome["result"],
+        "query": str(outcome["query"]),
+        # The tables the query used, from the lane, replace Triage's.
+        "tables": list(outcome["tables"]),
+        "assumptions": state.get("assumptions", []) + list(outcome["assumptions"]),
+    }
 
 
 def make_graph(
     triage_fn: TriageFn,
     engine_fn: EngineFn,
+    metrics_fn: MetricsFn,
     allowed_channels: set[str],
 ):
     """Build and compile the bot's graph.
@@ -118,6 +151,8 @@ def make_graph(
     engine_fn : callable
         Takes the rewritten question, the tables and Triage's assumptions,
         and returns an ``EngineResult``.
+    metrics_fn : callable
+        Takes a metric ID and returns an ``EngineResult`` labelled ✅.
     allowed_channels : set of str
         Channels the bot answers in. Everyone in them may ask.
 
@@ -160,11 +195,14 @@ def make_graph(
             rewritten = str(decision["rewritten_question"])
             assumptions = list(decision["assumptions"])
             reason = str(decision["reason"])
+            metric = str(decision["metric"])
         except Exception as error:  # Any failure becomes "couldn't answer".
             log_step(question_id, "triage", "error", error=type(error).__name__)
             return {"route": "error", "reply": format_couldnt_answer(question_id)}
-        if route not in TRIAGE_ROUTES or (
-            route == "exploratory" and not (tables and rewritten)
+        if (
+            route not in TRIAGE_ROUTES
+            or (route != "refuse" and not (tables and rewritten))
+            or (route == "verified" and not metric)
         ):
             log_step(question_id, "triage", "error", error="invalid_decision")
             return {"route": "error", "reply": format_couldnt_answer(question_id)}
@@ -176,6 +214,7 @@ def make_graph(
             "tables": tables,
             "rewritten_question": rewritten,
             "assumptions": assumptions,
+            "metric": metric,
         }
 
     def engine_node(state: BotState) -> dict:
@@ -186,23 +225,25 @@ def make_graph(
                 state["tables"],
                 state.get("assumptions", []),
             )
-            update = {
-                "engine_ok": bool(outcome["ok"]),
-                "label": str(outcome["label"]),
-                # Raw: Output formats it (a number or a table, not only text).
-                "result": outcome["result"],
-                "query": str(outcome["query"]),
-                # The tables the query used, from the lane, replace Triage's.
-                "tables": list(outcome["tables"]),
-                "assumptions": state.get("assumptions", [])
-                + list(outcome["assumptions"]),
-            }
+            update = lane_update(state, outcome)
         except Exception as error:  # Any failure becomes "couldn't answer".
             error_name = type(error).__name__
             log_step(state["question_id"], "engine", "error", error=error_name)
             return {"engine_ok": False, "result": "", "query": ""}
         decision = "ok" if update["engine_ok"] else "no_answer"
         log_step(state["question_id"], "engine", decision)
+        return update
+
+    def metrics_node(state: BotState) -> dict:
+        """Run the stored query of the metric Triage checked."""
+        try:
+            update = lane_update(state, metrics_fn(state["metric"]))
+        except Exception as error:  # Any failure becomes "couldn't answer".
+            error_name = type(error).__name__
+            log_step(state["question_id"], "metrics", "error", error=error_name)
+            return {"engine_ok": False, "result": "", "query": ""}
+        decision = "ok" if update["engine_ok"] else "no_answer"
+        log_step(state["question_id"], "metrics", decision, metric=state["metric"])
         return update
 
     def output_node(state: BotState) -> dict:
@@ -227,6 +268,7 @@ def make_graph(
     workflow.add_node("intake", intake_node)
     workflow.add_node("triage", triage_node)
     workflow.add_node("engine", engine_node)
+    workflow.add_node("metrics", metrics_node)
     workflow.add_node("output", output_node)
 
     workflow.set_entry_point("intake")
@@ -239,9 +281,10 @@ def make_graph(
     workflow.add_conditional_edges(
         "triage",
         route_after_triage,
-        {"engine": "engine", "end": END},
+        {"engine": "engine", "metrics": "metrics", "end": END},
     )
     workflow.add_edge("engine", "output")
+    workflow.add_edge("metrics", "output")
     workflow.add_edge("output", END)
 
     return workflow.compile(name="ask_data_bot")
