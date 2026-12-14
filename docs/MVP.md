@@ -92,8 +92,8 @@ wasn't tested.
 | C10 | As a PM, I ask for our trial-to-paid conversion rate, counting only trials that have ended. | "Not in the bot yet" (Q4) |
 | C11 | As an analyst, I ask about subscriptions, plans or churn. | "Not in the bot yet" |
 | C12 | As a marketer, I ask for revenue by region, which needs two tables (a join). | "Not in the bot yet" |
-| C13 | Every answer says which tables it used and what it assumed, is labelled ✅ (verified lane) or 🔍 "check before sharing" (exploratory lane), and is followed by its query in the thread. | Works for 🔍, with the query in the answer |
-| C14 | As a PM, I see how the bot read my question ("I read this as: …"), so I can tell if it misunderstood me. | Not built |
+| C13 | Every answer says which tables it used and what it assumed, is labelled ✅ (verified lane) or 🔍 "check before sharing" (exploratory lane), and is followed by its query in the thread. | Works for 🔍 (no ✅ lane yet) |
+| C14 | As a PM, I see how the bot read my question ("I read this as: …"), so I can tell if it misunderstood me. | Works |
 
 ### The bot can't, and says so
 
@@ -292,7 +292,7 @@ before acceptance, if the user decides to.
 - Only payments and users are in the bot, one table per question, with no joins.
 - No Metrics lane and no ✅ label.
 - Triage's code decides the route, there is no rewritten question or refusal reason, and
-  the Engine gets only the question and one view. Output assumes every answer is 🔍.
+  the Engine gets only the question and one view.
 - The Engine has the strict guardrail, the code check, the secret search and the
   50-row / 3,000-character caps; C6 and C8 fail today, C7 may.
 - docs/DECISIONS.md still describes the v1 build as it is (`V1_VIEWS`, two tables are "not
