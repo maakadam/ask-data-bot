@@ -28,7 +28,6 @@ from ask_data_bot.engine.reasoner import (
 
 PAYMENTS = {"payments", "public.payments"}
 PAYMENT_IDS = {"payment_id", "subscription_id"}
-PAYMENT_COLUMNS = PAYMENT_IDS | {"payment_date", "amount_usd", "method"}
 
 
 # --- Results ---
@@ -120,7 +119,6 @@ def local_agent(tmp_path, monkeypatch):
             "view": "public.payments",
             "df": df,
             "table_names": {name},
-            "columns": {"payment_id", "amount_usd", "method"},
             "id_columns": {"payment_id"},
             "time_columns": set(),
         }
@@ -216,7 +214,6 @@ def make_fake_engine(
         "view": "public.payments",
         "df": df,
         "table_names": PAYMENTS,
-        "columns": PAYMENT_COLUMNS,
         "id_columns": PAYMENT_IDS,
         "time_columns": {"payment_date"},
     }

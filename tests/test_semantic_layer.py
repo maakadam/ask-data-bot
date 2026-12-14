@@ -6,14 +6,6 @@ Offline: the datasets are built, but nothing connects to the database.
 from ask_data_bot.engine.semantic_layer import load_datasets
 
 PAYMENTS = {"payments", "public.payments"}
-PAYMENT_COLUMNS = {
-    "payment_id",
-    "subscription_id",
-    "payment_date",
-    "amount_usd",
-    "method",
-}
-USER_COLUMNS = {"user_id", "signup_date", "country", "device_type"}
 
 # Made-up connection values: nothing connects in these tests.
 FAKE_CONNECTION = {
@@ -31,9 +23,7 @@ def test_load_datasets_builds_one_dataset_per_v1_view():
     assert set(datasets) == {"public.payments", "public.users"}
     payments = datasets["public.payments"]
     assert payments["table_names"] == PAYMENTS
-    assert payments["columns"] == PAYMENT_COLUMNS
     assert payments["id_columns"] == {"payment_id", "subscription_id"}
-    assert datasets["public.users"]["columns"] == USER_COLUMNS
     assert datasets["public.users"]["id_columns"] == {"user_id"}
     assert payments["time_columns"] == {"payment_date"}
     assert datasets["public.users"]["time_columns"] == {"signup_date"}
