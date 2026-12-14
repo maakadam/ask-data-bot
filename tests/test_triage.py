@@ -18,6 +18,7 @@ from ask_data_bot.triage.index import (
 from ask_data_bot.triage.router import (
     REASON_SEVERAL_TABLES,
     RouterReply,
+    UnknownTablesError,
     build_prompt,
     check_metric,
     check_route,
@@ -471,8 +472,10 @@ def test_temporary_reason_names_no_table():
 def test_unknown_name_in_an_answer_raises(names, route):
     bad = RouterReply(**reply(tables=names, route=route))
     known = {table["table"] for table in load_tables()}
-    with pytest.raises(ValueError):
+    with pytest.raises(UnknownTablesError) as error:
         check_route(bad, known)
+    # The names go with the error, so the graph can log them.
+    assert error.value.tables == [name for name in names if name not in known]
 
 
 def test_refusal_with_an_unknown_name_is_still_a_refusal():
@@ -689,7 +692,7 @@ def test_flow_answers_a_table_that_was_refused_before_item_16():
     llm = FakeLLM(reply(["public.trials"]))
     router = make_router(llm, load_tables())
     graph = make_graph(router, fake_engine, fake_metrics, {CHANNEL})
-    text = answer(graph, make_event("<@U000BOT> Conversion by device?"))
+    text = answer(graph, make_event("<@U000BOT> Trial conversion rate?"))
     assert text.startswith("🔍")
     assert "`public.trials`" in text
 

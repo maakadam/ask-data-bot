@@ -171,6 +171,40 @@ def test_triage_log_has_the_llm_tables_only_for_a_refusal(caplog):
     assert lines[2].endswith("decision=refuse tables=- metric=- llm_tables=-")
 
 
+def test_triage_log_never_has_the_llms_free_text(caplog):
+    """Only schema.table names reach the log; anything else becomes "?"."""
+
+    def triage(question):
+        # Made-up: the LLM put part of the question in its table list.
+        return {**refusal(), "llm_tables": ["someone@example.invalid\nx", "ml.t"]}
+
+    graph = make_graph(triage, fake_engine, fake_metrics, {CHANNEL})
+    with caplog.at_level(logging.INFO, logger="ask_data_bot"):
+        answer(graph, make_event(f"<@{BOT}> refunds for someone@example.invalid?"))
+    line = next(r.getMessage() for r in caplog.records if "step=triage" in r.getMessage())
+    assert line.endswith("llm_tables=?,ml.t")
+    assert "example.invalid" not in caplog.text
+
+
+def test_triage_error_logs_the_unknown_tables(caplog):
+    """A table outside the v1 tables ends in couldn't-answer, logged with its name."""
+
+    class UnknownTables(ValueError):
+        tables = ["marts.user_activity_metrics", "not a name"]
+
+    def triage(question):
+        raise UnknownTables("outside the v1 tables")
+
+    graph = make_graph(triage, fake_engine, fake_metrics, {CHANNEL})
+    with caplog.at_level(logging.INFO, logger="ask_data_bot"):
+        text = answer(graph, make_event(f"<@{BOT}> DAU last month?"))
+    assert "couldn't" in text.lower()
+    line = next(r.getMessage() for r in caplog.records if "step=triage" in r.getMessage())
+    assert line.endswith(
+        "decision=error error=UnknownTables llm_tables=marts.user_activity_metrics,?"
+    )
+
+
 def test_verified_path(caplog):
     """A verified question gets the ✅ template from Metrics, not the Engine."""
     engine_calls, metric_calls = [], []

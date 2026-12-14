@@ -27,6 +27,17 @@ PROMPTS_DIR = Path(__file__).parent / "prompts"
 REASON_SEVERAL_TABLES = "the bot can't yet combine these kinds of data in one question."
 
 
+class UnknownTablesError(ValueError):
+    """The LLM named tables outside the v1 tables: a bad reply.
+
+    ``tables`` holds the names, so the graph can log them.
+    """
+
+    def __init__(self, tables: list[str]):
+        super().__init__(f"Router named tables outside the v1 tables: {tables!r}")
+        self.tables = tables
+
+
 class RouterReply(BaseModel):
     """The reply the LLM must give, enforced by structured output."""
 
@@ -136,9 +147,10 @@ def check_route(reply: RouterReply, known: set[str]) -> tuple[str, list[str], st
 
     Raises
     ------
-    ValueError
+    UnknownTablesError
         If an answer names a table outside the v1 tables: a bad LLM
-        reply, which the graph turns into the couldn't-answer reply.
+        reply, which the graph turns into the couldn't-answer reply and logs
+        with the names.
     """
     # A refusal wins whatever tables came with it: the safer side.
     if reply.route == "refuse":
@@ -149,7 +161,7 @@ def check_route(reply: RouterReply, known: set[str]) -> tuple[str, list[str], st
         return "refuse", [], reply.reason.strip()
     unknown = [name for name in reply.tables if name not in known]
     if unknown:
-        raise ValueError(f"Router named tables outside the v1 tables: {unknown!r}")
+        raise UnknownTablesError(unknown)
     # Keep the order the LLM gave, without repeats.
     tables = list(dict.fromkeys(reply.tables))
     if not tables:
