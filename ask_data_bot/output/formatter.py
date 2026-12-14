@@ -62,10 +62,10 @@ def format_number(value) -> str:
     Returns
     -------
     str
-        Integers as they are; a number of 1 or more with up to 4 decimals;
-        a number below 1 with 3 significant digits, so a small number is
-        never rounded to ``0`` (0.00004 stays ``0.00004``). Zero is ``0``,
-        never ``-0``.
+        Integers as they are; other numbers with up to 4 decimals, or 3
+        significant digits when that needs more, so a small number is never
+        rounded to ``0`` (0.00004 stays ``0.00004``). Zero is ``0``, never
+        ``-0``.
     """
     if isinstance(value, bool):
         return str(value)
@@ -78,21 +78,26 @@ def format_number(value) -> str:
         return "0"
     if value.is_integer():
         return f"{int(value):,}"
-    if abs(value) >= 1:
-        text = f"{value:,.4f}"
-    else:
-        # 0.00004 has its first digit at the 5th decimal: keep it and two more.
-        decimals = 2 - math.floor(math.log10(abs(value)))
-        text = f"{value:.{decimals}f}"
-    return text.rstrip("0").rstrip(".")
+    # Up to 4 decimals. A smaller number keeps its first digit and two more,
+    # so it never rounds to 0: 0.00004 has its first digit at the 5th decimal.
+    decimals = 4
+    if abs(value) < 1:
+        decimals = max(4, 2 - math.floor(math.log10(abs(value))))
+    return f"{value:,.{decimals}f}".rstrip("0").rstrip(".")
 
 
 def format_cell(value):
     """Format one table cell: numbers as ``format_number``, empty as blank."""
-    if value is None or (not isinstance(value, str) and pd.isna(value)):
+    # A list or array in a cell is left as it is: pd.isna can't check it.
+    if not pd.api.types.is_scalar(value):
+        return value
+    if pd.isna(value):
         return ""
     if isinstance(value, Number):
         return format_number(value)
+    # A date without a time shows as 2026-08-01, not 2026-08-01 00:00:00.
+    if isinstance(value, pd.Timestamp) and value == value.normalize():
+        return value.date().isoformat()
     return value
 
 
@@ -113,7 +118,11 @@ def format_result(result) -> str:
     """
     if isinstance(result, pd.DataFrame):
         if result.shape == (1, 1):
-            return f"{result.columns[0]}: {format_cell(result.iat[0, 0])}"
+            name, value = result.columns[0], format_cell(result.iat[0, 0])
+            # An unnamed column (0 from a pandas Series) is no label.
+            if isinstance(name, str) and name.strip():
+                return f"{name}: {value}"
+            return str(value)
         table = result.map(format_cell)
         return f"```\n{table.to_string(index=False)}\n```"
     if isinstance(result, Number):

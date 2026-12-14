@@ -3,6 +3,8 @@
 Offline: no LLM or database calls. All data is made up.
 """
 
+from decimal import Decimal
+
 import pandas as pd
 import pandasai as pai
 import pytest
@@ -76,6 +78,9 @@ def test_raw_result_returns_none_when_there_is_no_answer():
     # Review F5: no rows (a period with no data).
     empty_table = pd.DataFrame({"method": [], "revenue": []})
     assert raw_result(DataFrameResponse(empty_table)) is None
+    # Only empty cells: a SUM over a period with no rows gives NULL.
+    null_table = pd.DataFrame({"revenue_usd": [None]})
+    assert raw_result(DataFrameResponse(null_table)) is None
     # One row, one cell, but too long: glued rows, not an aggregate.
     wide_table = pd.DataFrame({"rows": ["x" * (MAX_TEXT_LENGTH + 1)]})
     assert raw_result(DataFrameResponse(wide_table)) is None
@@ -147,7 +152,7 @@ def test_guarded_agent_runs_checked_code(local_agent):
 
     assert result == {"type": "number", "value": 122.0}
     assert len(agent.queries) == 1
-    assert agent.last_columns == ["total"]  # the name the number keeps
+    assert agent.last_result.to_dict("list") == {"total": [122.0]}
 
 
 def test_guarded_agent_blocks_code_before_it_runs(local_agent, tmp_path):
@@ -187,23 +192,23 @@ class FakeDataFrame:
 class FakeAgent:
     """Returns a fixed response and records the question it got."""
 
-    def __init__(self, response, queries, columns=()):
+    def __init__(self, response, queries, last_result=None):
         self.response = response
         self.planned_queries = queries
-        self.planned_columns = columns
+        self.planned_result = last_result
         self.queries = []
-        self.last_columns = []
+        self.last_result = None
         self.question = None
 
     def chat(self, question):
         self.question = question
         self.queries = list(self.planned_queries)
-        self.last_columns = list(self.planned_columns)
+        self.last_result = self.planned_result
         return self.response
 
 
 def make_fake_engine(
-    response, queries=("SELECT SUM(amount_usd) FROM payments",), columns=()
+    response, queries=("SELECT SUM(amount_usd) FROM payments",), last_result=None
 ):
     """Return an engine_fn on one fake view, and the fake parts to inspect."""
     df = FakeDataFrame()
@@ -215,7 +220,7 @@ def make_fake_engine(
         "id_columns": PAYMENT_IDS,
         "time_columns": {"payment_date"},
     }
-    agent = FakeAgent(response, queries, columns)
+    agent = FakeAgent(response, queries, last_result)
     engine = make_engine({"public.payments": dataset}, agent_factory=lambda d: agent)
     return engine, df, agent
 
@@ -236,17 +241,35 @@ def test_engine_answers_with_result_and_query():
     assert outcome["assumptions"] == []
 
 
-def test_engine_number_keeps_the_name_from_a_one_column_query():
-    engine, _, _ = make_fake_engine(NumberResponse(97036.0), columns=["revenue_usd"])
+def test_engine_number_keeps_the_name_of_the_cell_it_came_from():
+    cell = pd.DataFrame({"revenue_usd": [Decimal("97036.00")]})
+    engine, _, _ = make_fake_engine(NumberResponse(97036.0), last_result=cell)
 
     outcome = engine("Total revenue in August 2026.", ["public.payments"], [])
 
     assert outcome["result"].to_dict("list") == {"revenue_usd": [97036.0]}
 
 
-@pytest.mark.parametrize("columns", [(), ("method", "revenue_usd")])
-def test_engine_number_stays_bare_without_a_one_column_query(columns):
-    engine, _, _ = make_fake_engine(NumberResponse(97036.0), columns=columns)
+TWO_QUERIES = ("SELECT SUM(amount_usd) AS revenue FROM payments", "SELECT 2")
+
+
+@pytest.mark.parametrize(
+    "last_result, queries",
+    [
+        # No query result kept.
+        (None, ("SELECT 1",)),
+        # More than one cell.
+        (pd.DataFrame({"method": ["card"], "revenue_usd": [97036.0]}), ("SELECT 1",)),
+        # Worked out in Python: the cell isn't the number (review finding 1).
+        (pd.DataFrame({"orders": [2147]}), ("SELECT 1",)),
+        # Two queries: a ratio, say, named after the last one.
+        (pd.DataFrame({"orders": [97036.0]}), TWO_QUERIES),
+    ],
+)
+def test_engine_number_stays_bare_unless_one_cell_gave_it(last_result, queries):
+    engine, _, _ = make_fake_engine(
+        NumberResponse(97036.0), queries=queries, last_result=last_result
+    )
 
     outcome = engine("Total revenue in August 2026.", ["public.payments"], [])
 
@@ -255,7 +278,7 @@ def test_engine_number_stays_bare_without_a_one_column_query(columns):
 
 def test_engine_returns_a_table_raw():
     table = pd.DataFrame({"method": ["card", "paypal"], "revenue_usd": [1.0, 2.0]})
-    engine, _, _ = make_fake_engine(DataFrameResponse(table), columns=table.columns)
+    engine, _, _ = make_fake_engine(DataFrameResponse(table), last_result=table)
 
     outcome = engine("Revenue by method.", ["public.payments"], [])
 

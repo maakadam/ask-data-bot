@@ -24,7 +24,8 @@ from ask_data_bot.output.formatter import (
         (Decimal("97036.00"), "97,036"),
         (1234.5, "1,234.5"),
         (1234567.123456, "1,234,567.1235"),
-        (0.53317, "0.533"),
+        (0.53317, "0.5332"),
+        (0.0012345, "0.00123"),
         (0.00004, "0.00004"),
         (-0.00001, "-0.00001"),
         (0.0, "0"),
@@ -56,6 +57,21 @@ def test_format_result_table_has_separators_in_its_cells():
     assert lines[1].split() == ["method", "revenue_usd"]
     assert lines[2].split() == ["card", "90,000.5"]
     assert lines[3].split() == ["paypal"]  # an empty cell stays blank
+
+
+def test_format_result_one_unnamed_cell_has_no_label():
+    # A pandas Series without a name becomes column 0.
+    assert format_result(pd.DataFrame({0: [5.0]})) == "5"
+
+
+def test_format_result_date_without_a_time():
+    table = pd.DataFrame({"month": [pd.Timestamp("2026-08-01")]})
+    assert format_result(table) == "month: 2026-08-01"
+
+
+def test_format_result_leaves_a_list_cell_as_it_is():
+    table = pd.DataFrame({"method": ["card", "paypal"], "ids": [[1, 2], [3]]})
+    assert "[1, 2]" in format_result(table)
 
 
 def test_answer_formats_a_raw_table():

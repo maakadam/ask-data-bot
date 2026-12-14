@@ -55,7 +55,7 @@ class GuardedAgent(Agent):
     """A PandasAI agent that checks every query before it runs.
 
     ``queries`` holds the queries of the last run, in order, and
-    ``last_columns`` the column names of the last query's result. A query that
+    ``last_result`` what the last query returned. A query that
     breaks a guardrail raises ``GuardrailError``; PandasAI then retries with
     the error in the prompt, and in the end returns an ``ErrorResponse``.
 
@@ -72,7 +72,7 @@ class GuardedAgent(Agent):
         self.time_columns = {name.lower() for name in dataset["time_columns"]}
         self.id_columns = {name.lower() for name in dataset["id_columns"]}
         self.queries: list[str] = []
-        self.last_columns: list[str] = []
+        self.last_result: pd.DataFrame | None = None
 
     def execute_code(self, code: str) -> dict:
         """Check the generated code, then run it, recording only its queries.
@@ -80,7 +80,7 @@ class GuardedAgent(Agent):
         A blocked code raises ``GuardrailError``; PandasAI retries with it.
         """
         self.queries = []
-        self.last_columns = []
+        self.last_result = None
         check_code(code)
         return super().execute_code(code)
 
@@ -95,7 +95,7 @@ class GuardedAgent(Agent):
         )
         result = super()._execute_sql_query(query)
         self.queries.append(query)
-        self.last_columns = [str(name) for name in result.columns]
+        self.last_result = result
         return result
 
 
@@ -168,11 +168,45 @@ def raw_result(response):
             table = table.reset_index()
         # Only to check the length; Output makes the text that is posted.
         text = table.to_string(index=False)
-        # An empty table is no answer (a period with no data), like a NaN.
-        if table.empty or len(table) > MAX_RESULT_ROWS or len(text) > MAX_TEXT_LENGTH:
+        # An empty table is no answer (a period with no data), like a NaN; so
+        # is one whose cells are all empty (a SUM over no rows gives NULL).
+        if table.empty or table.isna().all(axis=None):
+            return None
+        if len(table) > MAX_RESULT_ROWS or len(text) > MAX_TEXT_LENGTH:
             return None
         return table
     return None
+
+
+def number_name(value, queries: list[str], last_result) -> str | None:
+    """Return the name a single number keeps, or ``None`` to show it bare.
+
+    The name is the column of the query that gave the number: only when
+    exactly one query ran, it returned one cell, and that cell is the number.
+    A number worked out in Python (a ratio of two queries, a ``len``) would
+    otherwise show under the wrong name.
+
+    Parameters
+    ----------
+    value : number
+        The number PandasAI returned.
+    queries : list of str
+        The queries that ran.
+    last_result : pandas.DataFrame or None
+        What the last query returned.
+
+    Returns
+    -------
+    str or None
+        The column name, or ``None``.
+    """
+    if len(queries) != 1 or last_result is None or last_result.shape != (1, 1):
+        return None
+    try:
+        same = math.isclose(float(last_result.iat[0, 0]), float(value))
+    except (TypeError, ValueError):
+        return None
+    return str(last_result.columns[0]) if same else None
 
 
 def result_as_text(result) -> str:
@@ -217,11 +251,12 @@ def make_engine(datasets: dict[str, EngineDataset], agent_factory=GuardedAgent):
         response = agent.chat(dated_question(question, assumptions))
         result = raw_result(response)
         query = ";\n".join(agent.queries)
-        # A number keeps its name when the last query gave one column, for
-        # example revenue_usd: Output shows a one-cell table as name: value.
-        one_column = len(agent.last_columns) == 1
-        if result is not None and isinstance(response, NumberResponse) and one_column:
-            result = pd.DataFrame({agent.last_columns[0]: [result]})
+        # A number keeps the name of the one cell it came from, for example
+        # revenue_usd: Output shows a one-cell table as name: value.
+        if result is not None and isinstance(response, NumberResponse):
+            name = number_name(result, agent.queries, agent.last_result)
+            if name:
+                result = pd.DataFrame({name: [result]})
         # No query ran: the number didn't come from the database (the
         # generated code made it up).
         if not agent.queries:
