@@ -24,23 +24,6 @@ as given, so 6 and 7 keep theirs. Item 8 (PandasAI in a Docker sandbox) left v1 
 docs/MVP.md: running without it is an accepted risk (MVP, Engine), and it is the later fix.
 Its number isn't reused.
 
-## 7. Number formatting in Output
-
-- **Branch:** `refactor/output-formatting`
-- **Goal:** the Engine returns the raw answer (a number or a table) and Output turns it into
-  text, so all reply text is made in one place. Shrunk to the small version in docs/MVP.md
-  (Output, Numbers).
-- **Closes:** no gap: the spec's "Numbers" point, from the item 4 walkthrough and review F8.
-- **May touch:** `EngineResult` and the state in `graph.py`, `ask_data_bot/output/`,
-  `ask_data_bot/engine/reasoner.py` (`result_to_text` and `format_number` move out), tests.
-- **Out of scope:** percentages, charts, the row cap (item 15).
-- **Done when:**
-  - Numbers get thousands separators everywhere, also in table cells.
-  - A single number keeps its label from the query, for example `revenue_usd: 97,036`.
-  - A small number isn't rounded to `0`: 0.00004 shows as such, not as `0` or `-0`.
-  - Text, number and table answers are formatted only in `output/formatter.py`.
-  - Offline tests cover a number, a text and a table answer.
-
 ## 13. Verified lane
 
 - **Branch:** `feature/metrics-lane`
@@ -364,3 +347,20 @@ Before the backlog: graph skeleton with real Intake and Output (PR #4).
   - The query follows as a second message in the thread ("Query:" and a code block).
   - Couldn't answer reads "I couldn't answer this. Try rephrasing, or ask the analytics team."
   - Offline tests cover the template and the two messages; the smoke test still passes.
+
+### 7. Number formatting in Output (PR #19)
+
+- **Branch:** `refactor/output-formatting`
+- **Goal:** the Engine returns the raw answer (a number or a table) and Output turns it into
+  text, so all reply text is made in one place. Shrunk to the small version in docs/MVP.md
+  (Output, Numbers).
+- **Closes:** no gap: the spec's "Numbers" point, from the item 4 walkthrough and review F8.
+- **May touch:** `EngineResult` and the state in `graph.py`, `ask_data_bot/output/`,
+  `ask_data_bot/engine/reasoner.py` (`result_to_text` and `format_number` move out), tests.
+- **Out of scope:** percentages, charts, the row cap (item 15).
+- **Done when:**
+  - Numbers get thousands separators everywhere, also in table cells.
+  - A single number keeps its label from the query, for example `revenue_usd: 97,036`.
+  - A small number isn't rounded to `0`: 0.00004 shows as such, not as `0` or `-0`.
+  - Text, number and table answers are formatted only in `output/formatter.py`.
+  - Offline tests cover a number, a text and a table answer.
