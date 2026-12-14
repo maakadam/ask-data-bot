@@ -7,34 +7,52 @@ from types import SimpleNamespace
 
 from slack_sdk.errors import SlackApiError
 
+from ask_data_bot.output.blocks import to_blocks
 from ask_data_bot.output.formatter import WORKING_ON_IT
 from ask_data_bot.slack_app import handle_mention, parse_allowlist
 from tests.test_graph import CHANNEL, build, make_event
 
 
 class FakeClient:
-    """Records every post instead of sending it to Slack.
+    """Records every post and edit instead of sending them to Slack.
 
-    ``errors`` are raised one per post, in order, before posting works again.
+    ``errors`` are raised one per post, in order, before posting works again;
+    ``update_errors`` the same for edits.
     """
 
-    def __init__(self, errors=()):
+    def __init__(self, errors=(), update_errors=()):
         self.posts = []
+        self.updates = []
         self.errors = list(errors)
+        self.update_errors = list(update_errors)
 
-    def chat_postMessage(self, channel, thread_ts, text):
+    def chat_postMessage(self, channel, thread_ts, text, blocks=None):
         if self.errors:
             raise self.errors.pop(0)
-        self.posts.append({"channel": channel, "thread_ts": thread_ts, "text": text})
+        self.posts.append(
+            {"channel": channel, "thread_ts": thread_ts, "text": text, "blocks": blocks}
+        )
+        return {"ok": True, "ts": f"2000000000.00000{len(self.posts)}"}
+
+    def chat_update(self, channel, ts, text, blocks):
+        if self.update_errors:
+            raise self.update_errors.pop(0)
+        self.updates.append(
+            {"channel": channel, "ts": ts, "text": text, "blocks": blocks}
+        )
+        return {"ok": True, "ts": ts}
 
 
 class FailAnswerClient(FakeClient):
-    """Takes the first post ("working on it") and fails every later one."""
+    """Takes the first post ("working on it") and fails every later post and edit."""
 
-    def chat_postMessage(self, channel, thread_ts, text):
+    def chat_postMessage(self, channel, thread_ts, text, blocks=None):
         if self.posts:
             raise slack_api_error("rate_limited")
-        super().chat_postMessage(channel, thread_ts, text)
+        return super().chat_postMessage(channel, thread_ts, text, blocks)
+
+    def chat_update(self, channel, ts, text, blocks):
+        raise slack_api_error("rate_limited")
 
 
 def slack_api_error(code):
@@ -59,23 +77,32 @@ class BrokenGraph:
         raise RuntimeError("bug")
 
 
-def test_answer_posts_working_then_answer_then_query_in_thread(caplog):
-    """An answered question gets "working on it", the answer, then its query.
+def ask(client, text="<@U000BOT> what was revenue?", graph=None):
+    """Send one made-up mention through the handler with the fake client."""
+    handle_mention(graph or build(), make_event(text), client)
 
-    Each post that reaches Slack is logged, so the trace ends at the reply.
+
+def test_answer_edits_working_into_the_answer_then_posts_the_query(caplog):
+    """An answered question: "working on it" is edited into the answer, in blocks.
+
+    Each Slack call is logged, so the trace ends at the reply.
     """
     client = FakeClient()
     with caplog.at_level("INFO", logger="ask_data_bot"):
-        handle_mention(build(), make_event("<@U000BOT> what was revenue?"), client)
-    for kind in ("working", "reply", "query"):
-        assert f"step=slack decision=posted kind={kind}" in caplog.text
+        ask(client)
+    for decision in ("posted kind=working", "updated kind=reply", "posted kind=query"):
+        assert f"step=slack decision={decision}" in caplog.text
     assert client.posts[0]["text"] == WORKING_ON_IT
-    assert "Revenue: $1,234.00" in client.posts[1]["text"]
-    assert "SELECT" not in client.posts[1]["text"]
-    assert client.posts[2]["text"] == (
+    [update] = client.updates
+    assert update["ts"] == "2000000000.000001"
+    assert update["channel"] == CHANNEL
+    assert "Revenue: $1,234.00" in update["text"]
+    assert "SELECT" not in update["text"]
+    assert update["blocks"] == to_blocks(update["text"])
+    assert client.posts[1]["text"] == (
         "*Query:*\n```SELECT SUM(amount_usd) FROM payments```"
     )
-    assert len(client.posts) == 3
+    assert len(client.posts) == 2
     for post in client.posts:
         assert post["channel"] == CHANNEL
         assert post["thread_ts"] == "1000000000.000100"
@@ -90,21 +117,23 @@ def test_reply_in_thread_goes_to_that_thread():
     assert {post["thread_ts"] for post in client.posts} == {"999999999.000001"}
 
 
-def test_refusal_posts_working_then_refusal():
-    """A refused question passed Intake, so it gets "working on it" first."""
+def test_refusal_edits_working_into_the_refusal():
+    """A refused question passed Intake, so "working on it" becomes the refusal."""
     client = FakeClient()
-    handle_mention(build(), make_event("<@U000BOT> signups by channel?"), client)
-    assert client.posts[0]["text"] == WORKING_ON_IT
-    assert client.posts[1]["text"].startswith("We don't have that data")
-    assert len(client.posts) == 2
+    ask(client, "<@U000BOT> signups by channel?")
+    assert [post["text"] for post in client.posts] == [WORKING_ON_IT]
+    [update] = client.updates
+    assert update["text"].startswith("We don't have that data")
 
 
 def test_blocked_question_gets_only_the_blocked_reply():
-    """A blocked question gets its reply, with no "working on it"."""
+    """A blocked question gets its reply as a new post, with no "working on it"."""
     client = FakeClient()
-    handle_mention(build(), make_event("<@U000BOT>"), client)
-    assert len(client.posts) == 1
-    assert client.posts[0]["text"].startswith("Ask me a question")
+    ask(client, "<@U000BOT>")
+    assert client.updates == []
+    [post] = client.posts
+    assert post["text"].startswith("Ask me a question")
+    assert post["blocks"] == to_blocks(post["text"])
 
 
 def test_other_channel_gets_no_posts(caplog):
@@ -114,6 +143,7 @@ def test_other_channel_gets_no_posts(caplog):
     with caplog.at_level("INFO", logger="ask_data_bot"):
         handle_mention(build(), event, client)
     assert client.posts == []
+    assert client.updates == []
     assert "step=slack decision=not_posted reason=no_reply" in caplog.text
 
 
@@ -121,40 +151,57 @@ def test_failed_posts_do_not_raise(caplog):
     """Slack errors on both posts are logged under the question ID, not raised."""
     client = FakeClient(errors=[slack_api_error("not_in_channel")] * 2)
     with caplog.at_level("INFO", logger="ask_data_bot"):
-        handle_mention(build(), make_event("<@U000BOT> what was revenue?"), client)
+        ask(client)
     assert client.posts == []
+    assert client.updates == []
     assert "decision=post_failed kind=working error=not_in_channel" in caplog.text
     assert "decision=post_failed kind=reply error=not_in_channel" in caplog.text
 
 
 def test_network_error_on_working_post_still_answers(caplog):
-    """A timeout on "working on it" doesn't stop the run: the answer still comes."""
+    """A timeout on "working on it" doesn't stop the run: the answer is a new post."""
     client = FakeClient(errors=[TimeoutError()])
     with caplog.at_level("INFO", logger="ask_data_bot"):
-        handle_mention(build(), make_event("<@U000BOT> what was revenue?"), client)
+        ask(client)
+    assert client.updates == []
     assert len(client.posts) == 2
     assert "Revenue: $1,234.00" in client.posts[0]["text"]
+    assert client.posts[0]["blocks"] == to_blocks(client.posts[0]["text"])
     assert client.posts[1]["text"].startswith("*Query:*")
     assert "decision=post_failed kind=working error=TimeoutError" in caplog.text
     assert "step=engine decision=ok" in caplog.text
 
 
-def test_no_query_post_when_the_answer_post_failed(caplog):
-    """The query alone is never posted: a failed answer post skips it."""
+def test_failed_edit_falls_back_to_a_new_post(caplog):
+    """If the edit fails, the answer is posted, so the thread doesn't stop at "working"."""
+    client = FakeClient(update_errors=[slack_api_error("message_not_found")])
+    with caplog.at_level("INFO", logger="ask_data_bot"):
+        ask(client)
+    assert client.updates == []
+    assert client.posts[0]["text"] == WORKING_ON_IT
+    assert "Revenue: $1,234.00" in client.posts[1]["text"]
+    assert client.posts[2]["text"].startswith("*Query:*")
+    assert "decision=update_failed kind=reply error=message_not_found" in caplog.text
+    assert "decision=posted kind=reply" in caplog.text
+
+
+def test_no_query_when_the_answer_failed(caplog):
+    """The query alone is never posted: a failed edit and post skip it."""
     client = FailAnswerClient()
     with caplog.at_level("INFO", logger="ask_data_bot"):
-        handle_mention(build(), make_event("<@U000BOT> what was revenue?"), client)
+        ask(client)
     assert [post["text"] for post in client.posts] == [WORKING_ON_IT]
     assert "kind=query" not in caplog.text
 
 
 def test_graph_error_after_intake_gets_couldnt_answer():
-    """If the graph fails after "working on it", the thread still gets a reply."""
+    """If the graph fails after "working on it", it becomes the couldn't-answer reply."""
     client = FakeClient()
-    handle_mention(BrokenGraph(), make_event("<@U000BOT> what was revenue?"), client)
-    assert client.posts[0]["text"] == WORKING_ON_IT
-    assert "couldn't answer" in client.posts[1]["text"]
-    assert "q000test0001" in client.posts[1]["text"]
+    ask(client, graph=BrokenGraph())
+    assert [post["text"] for post in client.posts] == [WORKING_ON_IT]
+    [update] = client.updates
+    assert "couldn't answer" in update["text"]
+    assert "q000test0001" in update["text"]
 
 
 def test_parse_allowlist():
