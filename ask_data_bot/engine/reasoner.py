@@ -1,10 +1,6 @@
 """The Reasoner: PandasAI v3 answers the question on the tables Triage named.
 
-It gets Triage's rewritten question and assumptions, one dataframe per table,
-and the joins between those tables from the table files. Every query PandasAI
-writes goes through the Engine guardrails before it runs, and runs read-only.
-The analysis date goes ahead of the question, so "last month" means the last
-complete month in the data.
+Every query PandasAI writes goes through the Engine guardrails before it runs.
 """
 
 import logging
@@ -29,16 +25,8 @@ from ask_data_bot.graph import EngineResult
 def setup_pandasai(model: str) -> None:
     """Set PandasAI's global config: the LLM, no log file, two retries.
 
-    ``save_logs`` is on by default and writes ``pandasai.log`` with the
-    questions and data in it, so it is turned off. PandasAI also logs the
-    question and the generated code at INFO, which would reach the bot's log,
-    so its logger is set to WARNING. LiteLLM reads OPENAI_API_KEY from the
-    environment.
-
-    Parameters
-    ----------
-    model : str
-        The OpenAI model, for example ``"gpt-4.1-mini"``.
+    ``pandasai.log`` and PandasAI's INFO logs would hold questions and data,
+    so both are off.
     """
     llm = LiteLLM(model=model, temperature=0, timeout=60)
     pai.config.set({"llm": llm, "save_logs": False, "verbose": False, "max_retries": 2})
@@ -48,17 +36,8 @@ def setup_pandasai(model: str) -> None:
 class GuardedAgent(Agent):
     """A PandasAI agent that checks every query before it runs.
 
-    ``queries`` holds the queries of the last run, in order, and
-    ``last_result`` what the last query returned. A query that
-    breaks a guardrail raises ``GuardrailError``; PandasAI then retries with
-    the error in the prompt, and in the end returns an ``ErrorResponse``.
-
-    Parameters
-    ----------
-    datasets : list of EngineDataset
-        The tables the agent may query, one dataframe each. A query may use
-        any of their names, and their ID and timestamp columns are checked
-        together.
+    ``queries`` holds the last run's queries and ``last_result`` what the last
+    one returned. A ``GuardrailError`` makes PandasAI retry with the error.
     """
 
     def __init__(self, datasets: list[EngineDataset]):
@@ -77,11 +56,10 @@ class GuardedAgent(Agent):
         self.last_result: pd.DataFrame | None = None
 
     def execute_code(self, code: str) -> dict:
-        """Run the generated code, recording only its own queries.
+        """Run the generated code with a fresh query list.
 
-        The code isn't checked (docs/MVP.md, Engine: no code check); only its
-        queries are. A retry starts with an empty list, so the queries of a
-        failed run don't count.
+        So a failed try's queries don't count. Only the queries are checked,
+        not the code.
         """
         self.queries = []
         self.last_result = None
@@ -90,8 +68,8 @@ class GuardedAgent(Agent):
     def _execute_sql_query(self, query: str) -> pd.DataFrame:
         """Check the query against the guardrails, then run it.
 
-        This overrides a private PandasAI method (pandasai 3.0.0, pinned):
-        it is where the generated code's ``execute_sql_query`` calls land.
+        Overrides a private method of pandasai 3.0.0 (pinned), where every
+        ``execute_sql_query`` call from the generated code lands.
         """
         check_sql(
             query, self.table_names, self.id_columns, self.time_columns, self.join_keys
@@ -103,22 +81,9 @@ class GuardedAgent(Agent):
 
 
 def joins_between(datasets: list[EngineDataset]) -> list[tuple[str, str, str]]:
-    """Return the joins between the given tables, from their table files.
+    """Return ``(left column, right column, kind)`` for each join among the tables.
 
-    A join is returned only when both its tables are given. PandasAI's SQL
-    names a table by its dataset name, so the columns are named that way.
-
-    Parameters
-    ----------
-    datasets : list of EngineDataset
-        The tables of the question.
-
-    Returns
-    -------
-    list of tuple of (str, str, str)
-        For each join, its two columns and its kind, for example
-        ``("payments.subscription_id", "subscriptions.subscription_id",
-        "many_to_one")``.
+    Columns use PandasAI's dataset names, as its SQL does.
     """
     names = {dataset["view"]: dataset["name"] for dataset in datasets}
     joins = []
@@ -145,14 +110,7 @@ def join_keys(datasets: list[EngineDataset]) -> set[frozenset[str]]:
 
 
 def join_lines(datasets: list[EngineDataset]) -> list[str]:
-    """List the joins between the given tables, for the question.
-
-    Returns
-    -------
-    list of str
-        One line per join, for example ``- payments.subscription_id =
-        subscriptions.subscription_id (many to one)``.
-    """
+    """List the joins between the given tables, one line each, for the question."""
     return [
         f"- {left} = {right} ({kind.replace('_', ' ')})"
         for left, right, kind in joins_between(datasets)
@@ -166,21 +124,8 @@ def dated_question(
 ) -> str:
     """Put the analysis date, the joins and Triage's assumptions ahead of the question.
 
-    Parameters
-    ----------
-    question : str
-        The question as Triage rewrote it.
-    assumptions : list of str, optional
-        How Triage read unclear words; the answer follows the same readings.
-    joins : list of str, optional
-        The joins between the question's tables, from ``join_lines``. ``None``
-        for one table; an empty list for several tables with no join between
-        them, which are then never to be joined.
-
-    Returns
-    -------
-    str
-        The text PandasAI gets.
+    ``joins`` is ``None`` for one table; an empty list means several tables
+    with no join between them.
     """
     lines = [
         f"The analysis date is {ANALYSIS_DATE.isoformat()}, the last day with "
@@ -193,7 +138,6 @@ def dated_question(
     if joins:
         lines.append("Join the tables only on these keys:")
         lines.extend(joins)
-        # Review finding: two tables joined to the same table repeat rows.
         lines.append(
             "A join to a table with several rows per key repeats rows: when two "
             "tables join the same table, aggregate each on its own first."
@@ -211,22 +155,10 @@ def dated_question(
 
 
 def raw_result(response):
-    """Take the raw answer out of a PandasAI response.
+    """Return the number, text or table in a PandasAI response.
 
-    Output turns it into text (``output/formatter.py``).
-
-    Parameters
-    ----------
-    response : pandasai.core.response.base.BaseResponse
-        What ``Agent.chat`` returned.
-
-    Returns
-    -------
-    int, float, str, pandas.DataFrame or None
-        The number, text or table, or ``None`` for an error or a chart. No
-        length cap (docs/MVP.md, Engine): Output cuts a long table. A NaN or
-        an empty table (a period with no data) is returned as it is, and
-        Output replies "No data for that period."
+    ``None`` for an error or a chart. No length cap, and NaN or an empty table
+    pass on: Output handles both.
     """
     if isinstance(response, NumberResponse):
         return response.value
@@ -250,26 +182,10 @@ def raw_result(response):
 
 
 def number_name(value, queries: list[str], last_result) -> str | None:
-    """Return the name a single number keeps, or ``None`` to show it bare.
+    """Return the column name a single number keeps, or ``None`` to show it bare.
 
-    The name is the column of the query that gave the number: only when
-    exactly one query ran, it returned one cell, and that cell is the number.
-    A number worked out in Python (a ratio of two queries, a ``len``) would
-    otherwise show under the wrong name.
-
-    Parameters
-    ----------
-    value : number
-        The number PandasAI returned.
-    queries : list of str
-        The queries that ran.
-    last_result : pandas.DataFrame or None
-        What the last query returned.
-
-    Returns
-    -------
-    str or None
-        The column name, or ``None``.
+    Only when exactly one query ran and returned that one cell: a number
+    worked out in Python would otherwise show under the wrong name.
     """
     if len(queries) != 1 or last_result is None or last_result.shape != (1, 1):
         return None
@@ -302,10 +218,9 @@ def make_engine(datasets: dict[str, EngineDataset], agent_factory=GuardedAgent):
     Returns
     -------
     callable
-        Takes the rewritten question, the tables and Triage's assumptions,
-        and returns an ``EngineResult``. It raises for no table, a table not
-        loaded or a failed LLM or database call; the graph turns that into
-        the couldn't-answer reply.
+        ``engine(question, tables, assumptions) -> EngineResult``. It raises
+        for no table, an unknown table or a failed LLM or database call; the
+        graph turns that into the couldn't-answer reply.
     """
 
     def engine(

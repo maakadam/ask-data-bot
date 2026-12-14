@@ -1,7 +1,6 @@
 """The bot's flow as a LangGraph graph: Intake → Triage → Engine or Metrics → Output.
 
-One graph run per Slack mention. There is no checkpointer: the Slack thread is
-the only memory, so a reply in the thread is a new run.
+One run per Slack mention, no checkpointer: a reply in the thread is a new run.
 """
 
 import re
@@ -26,13 +25,9 @@ from ask_data_bot.output.formatter import (
 class TriageDecision(TypedDict):
     """What Triage hands on about a question (docs/MVP.md, Triage).
 
-    ``route`` is ``"exploratory"``, ``"verified"`` or ``"refuse"``. ``tables``
-    are the checked table names, empty for a refusal. ``rewritten_question``
-    is the question restated (given to the Engine, only shown for verified),
-    empty for a refusal. ``reason`` is why it was refused, and may be empty.
-    ``metric`` is the checked metric ID for verified, empty otherwise.
-    ``llm_tables`` are the table names the LLM gave, before any check; the
-    log shows them for a refusal, so it can be explained.
+    ``route`` is ``"exploratory"``, ``"verified"`` or ``"refuse"``; ``metric``
+    is set only for verified. ``llm_tables`` are the LLM's table names before
+    any check, logged to explain a refusal.
     """
 
     route: str
@@ -45,13 +40,10 @@ class TriageDecision(TypedDict):
 
 
 class EngineResult(TypedDict):
-    """What a lane returned for a question (docs/MVP.md, Output).
+    """What a lane returned, the same for both lanes (docs/MVP.md, Output).
 
-    Both lanes return these fields, so Output doesn't need to know which one
-    ran. ``ok`` is False when the lane couldn't answer. ``label`` is ``"🔍"``
-    or ``"✅"``, set by the lane. ``result`` is the raw answer: a number, text
-    or a table (a one-cell table is a number with its name); Output turns it
-    into text. ``tables`` are the tables the query used.
+    ``label`` is ``"🔍"`` or ``"✅"``; ``result`` is the raw number, text or
+    table, which Output turns into text.
     """
 
     ok: bool
@@ -111,20 +103,7 @@ def route_after_triage(state: BotState) -> str:
 
 
 def lane_update(state: BotState, outcome: EngineResult) -> dict:
-    """Turn a lane's result into state keys, the same for both lanes.
-
-    Parameters
-    ----------
-    state : BotState
-        The state so far, for Triage's assumptions.
-    outcome : EngineResult
-        What the Engine or Metrics returned.
-
-    Returns
-    -------
-    dict
-        The state keys Output reads.
-    """
+    """Turn a lane's result into the state keys Output reads."""
     return {
         "engine_ok": bool(outcome["ok"]),
         "label": str(outcome["label"]),
@@ -142,21 +121,9 @@ TABLE_NAME = re.compile(r"[a-z_]+\.[a-z_]+")
 
 
 def loggable_tables(names: list) -> str:
-    """Join the LLM's table names for the log, without its free text.
+    """Join the LLM's table names for the log; anything not ``schema.table`` is ``?``.
 
-    The LLM may put anything in its table list, part of the question
-    included. Only names shaped like ``schema.table`` are logged; anything
-    else becomes ``?``, so no personal data or line breaks reach the log.
-
-    Parameters
-    ----------
-    names : list
-        The table names as the LLM gave them.
-
-    Returns
-    -------
-    str
-        The names joined with commas, or ``-`` for none.
+    So no free text (personal data, line breaks) from the LLM reaches the log.
     """
     shown = [
         name if TABLE_NAME.fullmatch(str(name)) else "?" for name in names
@@ -177,20 +144,18 @@ def make_graph(
 
     Parameters
     ----------
-    triage_fn : callable
-        Takes the question and returns a ``TriageDecision``.
-    engine_fn : callable
-        Takes the rewritten question, the tables and Triage's assumptions,
-        and returns an ``EngineResult``.
-    metrics_fn : callable
-        Takes a metric ID and returns an ``EngineResult`` labelled ✅.
+    triage_fn : TriageFn
+        Question → ``TriageDecision``.
+    engine_fn : EngineFn
+        Rewritten question, tables, assumptions → ``EngineResult``.
+    metrics_fn : MetricsFn
+        Metric ID → ``EngineResult`` labelled ✅.
     allowed_channels : set of str
-        Channels the bot answers in. Everyone in them may ask.
+        Channels the bot answers in.
 
     Returns
     -------
     langgraph.graph.state.CompiledStateGraph
-        The compiled graph, with no checkpointer.
     """
 
     def intake_node(state: BotState) -> dict:
@@ -212,11 +177,9 @@ def make_graph(
         return {**parsed, "question_id": question_id, "blocked_reason": None}
 
     def triage_node(state: BotState) -> dict:
-        """Decide whether to answer the question and from which tables.
+        """Decide whether to answer and from which tables; a failure ends the run.
 
-        A failed call or a decision the graph can't use ends the run with the
-        "couldn't answer" reply, so every question gets a reply and a logged
-        outcome.
+        A failed call or an unusable decision gets the couldn't-answer reply.
         """
         question_id = state["question_id"]
         try:
@@ -334,20 +297,8 @@ def make_graph(
 def answer(graph, event: dict) -> str | None:
     """Run one Slack mention through the graph and return the first reply.
 
-    An answer's query, the second message, is in the state as
-    ``query_reply``; this returns only the first message.
-
-    Parameters
-    ----------
-    graph : langgraph.graph.state.CompiledStateGraph
-        The graph from ``make_graph``.
-    event : dict
-        A Slack ``app_mention`` event.
-
-    Returns
-    -------
-    str or None
-        The first text to post in the thread, or ``None`` to post nothing.
+    ``None`` means post nothing. The query (second message) stays in the
+    state as ``query_reply``.
     """
     state = graph.invoke({"event": event})
     return state.get("reply")

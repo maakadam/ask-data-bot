@@ -1,12 +1,7 @@
 """The Router: Triage's one LLM call, and the code that checks it.
 
-The LLM matches the question to the v1 tables (``load_tables``), says which
-verified metric it asks for (if any), recommends a route (``exploratory``,
-``verified`` or ``refuse``, with a short reason for a refusal) and rewrites the
-question precisely. Plain code then checks the recommendation
-against the brakes in docs/MVP.md (Triage); where they disagree, the safer
-side wins. The prompts are Markdown files in ``prompts/``. The LLM comes in as
-a parameter, so tests pass a fake and stay offline.
+The LLM recommends tables, a metric, a route and a rewritten question; code
+checks it against the brakes in docs/MVP.md (Triage), and the safer side wins.
 """
 
 from pathlib import Path
@@ -23,10 +18,7 @@ PROMPTS_DIR = Path(__file__).parent / "prompts"
 
 
 class UnknownTablesError(ValueError):
-    """The LLM named tables outside the v1 tables: a bad reply.
-
-    ``tables`` holds the names, so the graph can log them.
-    """
+    """The LLM named tables outside the v1 tables; ``tables`` holds them for the log."""
 
     def __init__(self, tables: list[str]):
         super().__init__(f"Router named tables outside the v1 tables: {tables!r}")
@@ -37,7 +29,7 @@ class RouterReply(BaseModel):
     """The reply the LLM must give, enforced by structured output."""
 
     # First, so the model names what no table holds before it picks tables
-    # (item 20: question 5 was answered with a stand-in for its split).
+    # (otherwise it answers with a stand-in column).
     missing: list[str] = Field(
         description="The parts of the question that no listed measure or column "
         "holds and no table description covers, or an empty list."
@@ -70,29 +62,12 @@ class RouterReply(BaseModel):
 
 
 def load_prompt(name: str) -> str:
-    """Read a prompt template from the ``prompts`` folder.
-
-    Parameters
-    ----------
-    name : str
-        The file name, for example ``"system.md"``.
-
-    Returns
-    -------
-    str
-        The template, with ``{placeholders}`` still in it.
-    """
+    """Read a prompt template, such as ``"system.md"``, from ``prompts/``."""
     return (PROMPTS_DIR / name).read_text(encoding="utf-8")
 
 
 def describe_metrics() -> str:
-    """List the verified metrics for the prompt: one line per metric.
-
-    Returns
-    -------
-    str
-        ``- ID (table): what it is`` for each metric.
-    """
+    """List the verified metrics for the prompt, one line each."""
     return "\n".join(
         f"- {metric_id} ({metric['table']}): {metric['description']}"
         for metric_id, metric in METRICS.items()
@@ -100,18 +75,7 @@ def describe_metrics() -> str:
 
 
 def build_prompt(tables: list[dict]) -> str:
-    """Fill the system prompt with the analysis date, the tables and metrics.
-
-    Parameters
-    ----------
-    tables : list of dict
-        The tables from ``load_tables``.
-
-    Returns
-    -------
-    str
-        The system prompt.
-    """
+    """Fill the system prompt with the analysis date, the tables and metrics."""
     notes = "\n".join(f"- {note}" for note in V1_NOTES) or "(none)"
     return load_prompt("system.md").format(
         analysis_date=ANALYSIS_DATE.isoformat(),
@@ -135,23 +99,20 @@ def check_route(reply: RouterReply, known: set[str]) -> tuple[str, list[str], st
     Returns
     -------
     tuple of (str, list of str, str)
-        The route (``"exploratory"`` for any answer, a verified one included,
-        or ``"refuse"``), the tables (empty for a refusal) and the refusal
-        reason (empty for an answer, and may be empty for a refusal).
-        ``check_metric`` then decides whether an answer is verified.
+        The route (``"exploratory"`` for any answer, or ``"refuse"``), the
+        tables and the refusal reason (may be empty). ``check_metric`` then
+        decides whether an answer is verified.
 
     Raises
     ------
     UnknownTablesError
-        If an answer names a table outside the v1 tables: a bad LLM
-        reply, which the graph turns into the couldn't-answer reply and logs
-        with the names.
+        If an answer names a table outside the v1 tables.
     """
     # A refusal wins whatever tables came with it: the safer side.
     if reply.route == "refuse":
         return "refuse", [], reply.reason.strip()
     # Something the question needs isn't in any table: refuse, even if the
-    # LLM recommended an answer (item 20). Its reason may be empty here.
+    # LLM recommended an answer. Its reason may be empty here.
     if any(part.strip() for part in reply.missing):
         return "refuse", [], reply.reason.strip()
     unknown = [name for name in reply.tables if name not in known]
@@ -162,27 +123,14 @@ def check_route(reply: RouterReply, known: set[str]) -> tuple[str, list[str], st
     if not tables:
         # An answer needs a table; the LLM's reason is for refusals only.
         return "refuse", [], ""
-    # Several tables are fine: the Engine joins them (item 17).
+    # Several tables are fine: the Engine joins them.
     return "exploratory", tables, ""
 
 
 def check_metric(reply: RouterReply, tables: list[str]) -> str:
-    """Check a verified route: the metric must be in the list, on its table.
+    """Return the metric ID if it is listed and on exactly its table, else ``""``.
 
-    Called only for an answer that passed ``check_route``. Anything else goes
-    to the exploratory lane, the safer side (docs/MVP.md, Triage).
-
-    Parameters
-    ----------
-    reply : RouterReply
-        The LLM's reply.
-    tables : list of str
-        The tables ``check_route`` passed.
-
-    Returns
-    -------
-    str
-        The metric ID, or ``""`` for the exploratory lane.
+    ``""`` sends the answer to the exploratory lane, the safer side.
     """
     if reply.route != "verified":
         return ""
@@ -205,9 +153,8 @@ def make_router(llm, tables: list[dict] | None = None):
     Returns
     -------
     callable
-        Takes the question and returns a ``TriageDecision``. It raises if the
-        LLM fails or names a table outside the v1 tables; the graph turns that
-        into the couldn't-answer reply.
+        ``triage(question) -> TriageDecision``. It raises if the LLM fails or
+        names an unknown table; the graph turns that into couldn't answer.
     """
     if tables is None:
         tables = load_tables()
