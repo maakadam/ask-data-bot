@@ -10,13 +10,12 @@ import pytest
 from ask_data_bot.graph import answer, make_graph
 from ask_data_bot.triage.index import (
     V1_NOTES,
-    V1_VIEWS,
     describe_tables,
     load_columns,
     load_index,
 )
 from ask_data_bot.triage.router import (
-    REASON_NOT_LOADED,
+    LATEST_VIEWS,
     REASON_SEVERAL_TABLES,
     RouterReply,
     build_prompt,
@@ -94,17 +93,11 @@ def check(**kwargs):
 # The knowledge index
 
 
-def test_index_has_the_loaded_views_and_the_other_tables():
+def test_index_has_the_eight_tables_and_not_the_excluded_one():
     names = {table["table"] for table in load_index()}
-    assert set(V1_VIEWS) <= names
-    assert {"public.sessions", "public.trials"} <= names
-
-
-def test_index_without_a_v1_view_fails(tmp_path):
-    path = tmp_path / "index.yaml"
-    path.write_text("tables:\n- table: public.payments\n  description: x\n")
-    with pytest.raises(ValueError):
-        load_index(path)
+    assert len(names) == 8
+    assert {"public.payments", "public.sessions", "ml.trial_snapshot"} <= names
+    assert "marts.user_revenue_summary" not in names
 
 
 def test_describe_tables_lists_every_table():
@@ -116,9 +109,16 @@ def test_describe_tables_lists_every_table():
     assert len([line for line in lines if line.startswith("- ")]) == len(TABLES)
 
 
-def test_describe_tables_gives_a_table_outside_v1_no_columns():
+def test_describe_tables_lists_the_columns_of_every_table():
     text = describe_tables([{"table": "public.sessions", "description": "Active."}])
-    assert text == "- public.sessions: Active."
+    assert text.startswith("- public.sessions: Active.\n  Columns:\n")
+    assert "  - activity_type: " in text
+
+
+def test_every_index_table_has_columns():
+    # Item 16: each index table has a schema file, so Triage sees its columns.
+    for table in load_index():
+        assert load_columns(table["table"]), table["table"]
 
 
 def test_load_columns_reads_name_and_description():
@@ -166,11 +166,11 @@ def test_prompt_lists_every_index_table_in_one_list():
     assert "marts.user_revenue_summary" not in prompt
 
 
-def test_prompt_has_the_columns_of_every_loaded_table():
-    # Item 11: the LLM sees each loaded table's columns, so it can see that no
-    # table has, say, a marketing-channel column.
+def test_prompt_has_the_columns_of_every_table():
+    # Item 11: the LLM sees each table's columns, so it can see that no table
+    # has, say, a marketing-channel column. Item 16: every table has them.
     tables = build_prompt(load_index()).split("<tables>")[1].split("</tables>")[0]
-    for view in V1_VIEWS:
+    for view in (table["table"] for table in load_index()):
         section = tables.split(f"- {view}:")[1].split("\n- ")[0]
         columns = load_columns(view)
         assert columns, f"no columns read for {view}"
@@ -370,8 +370,27 @@ def test_missing_comes_first_in_the_reply():
     assert list(RouterReply.model_fields)[0] == "missing"
 
 
-def test_table_not_loaded_is_refused_for_now():
-    assert check(tables=["public.sessions"]) == ("refuse", [], REASON_NOT_LOADED)
+def test_any_index_table_is_answered():
+    # Item 16: the temporary rule for unloaded tables is gone.
+    assert check(tables=["public.sessions"]) == (
+        "exploratory",
+        ["public.sessions"],
+        "",
+    )
+
+
+@pytest.mark.parametrize("view, table", sorted(LATEST_VIEWS.items()))
+def test_latest_view_counts_as_its_table(view, table):
+    known = {table["table"] for table in load_index()}
+    result = check_route(RouterReply(**reply(tables=[view])), known)
+    assert result == ("exploratory", [table], "")
+
+
+def test_latest_view_and_its_table_are_one_table():
+    known = {"ml.trial_snapshot"}
+    names = ["ml.trial_snapshot_latest", "ml.trial_snapshot"]
+    result = check_route(RouterReply(**reply(tables=names)), known)
+    assert result == ("exploratory", ["ml.trial_snapshot"], "")
 
 
 @pytest.mark.parametrize(
@@ -385,8 +404,7 @@ def test_several_tables_are_refused_for_now(tables):
     assert check(tables=tables) == ("refuse", [], REASON_SEVERAL_TABLES)
 
 
-def test_temporary_reasons_name_no_table():
-    assert not TABLE_NAME.search(REASON_NOT_LOADED)
+def test_temporary_reason_names_no_table():
     assert not TABLE_NAME.search(REASON_SEVERAL_TABLES)
 
 
@@ -395,7 +413,7 @@ def test_temporary_reasons_name_no_table():
     [
         (["payments"], "exploratory"),
         (["marts.user_revenue_summary"], "exploratory"),
-        (["ml.trial_snapshot_latest"], "exploratory"),
+        (["ml.user_snapshot_latest"], "exploratory"),
         (["public.payments", "x"], "exploratory"),
     ],
 )
@@ -600,6 +618,15 @@ def test_flow_answer_with_the_router():
     assert "`public.payments`" in text
 
 
+def test_flow_answers_a_table_that_was_refused_before_item_16():
+    llm = FakeLLM(reply(["ml.trial_snapshot_latest"]))
+    router = make_router(llm, load_index())
+    graph = make_graph(router, fake_engine, fake_metrics, {CHANNEL})
+    text = answer(graph, make_event("<@U000BOT> Conversion by device?"))
+    assert text.startswith("🔍")
+    assert "`ml.trial_snapshot`" in text
+
+
 def test_flow_verified_with_the_router():
     llm = FakeLLM(reply(["public.users"], route="verified", metric="total_users"))
     text = answer(build_with_router(llm), make_event("<@U000BOT> How many users?"))
@@ -613,9 +640,6 @@ def test_flow_failed_verified_check_goes_to_the_engine():
 
 
 def test_flow_refusals_with_the_router():
-    graph = build_with_router(FakeLLM(reply(["public.sessions"])))
-    text = answer(graph, make_event("<@U000BOT> How many active users?"))
-    assert text == f"We don't have that data: {REASON_NOT_LOADED}"
     graph = build_with_router(FakeLLM(reply(reason="No channel data.")))
     text = answer(graph, make_event("<@U000BOT> Which marketing channel?"))
     assert text == "We don't have that data: No channel data."
