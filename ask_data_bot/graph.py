@@ -37,14 +37,19 @@ class TriageDecision(TypedDict):
 
 
 class EngineResult(TypedDict):
-    """What the Engine returned for a question.
+    """What a lane returned for a question (docs/MVP.md, Output).
 
-    ``ok`` is False when it couldn't answer. ``result`` is the answer as text.
+    Both lanes return these fields, so Output doesn't need to know which one
+    ran. ``ok`` is False when the lane couldn't answer. ``label`` is ``"🔍"``
+    or ``"✅"``, set by the lane. ``result`` is the answer as text. ``tables``
+    are the tables the query used.
     """
 
     ok: bool
+    label: str
     result: str
     query: str
+    tables: list[str]
     assumptions: list[str]
 
 
@@ -70,9 +75,11 @@ class BotState(TypedDict, total=False):
     rewritten_question: str
     assumptions: list[str]
     engine_ok: bool
+    label: str
     result: str
     query: str
     reply: str | None
+    query_reply: str | None
 
 
 def route_after_intake(state: BotState) -> str:
@@ -176,8 +183,11 @@ def make_graph(
             )
             update = {
                 "engine_ok": bool(outcome["ok"]),
+                "label": str(outcome["label"]),
                 "result": str(outcome["result"]),
                 "query": str(outcome["query"]),
+                # The tables the query used, from the lane, replace Triage's.
+                "tables": list(outcome["tables"]),
                 "assumptions": state.get("assumptions", [])
                 + list(outcome["assumptions"]),
             }

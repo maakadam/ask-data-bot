@@ -57,8 +57,10 @@ def fake_engine(question, tables, assumptions):
     """Return a fixed, made-up aggregate."""
     return {
         "ok": True,
+        "label": "🔍",
         "result": "Revenue: $1,234.00",
         "query": "SELECT SUM(amount_usd) FROM payments",
+        "tables": tables,
         "assumptions": ["Revenue is cash collected."],
     }
 
@@ -145,6 +147,19 @@ def test_engine_gets_the_handoff():
             ["Revenue means payments, before refunds."],
         )
     ]
+
+
+def test_lane_tables_replace_triage_tables():
+    """The answer shows the tables the lane's query used, not Triage's pick."""
+
+    def engine(question, tables, assumptions):
+        return {**fake_engine(question, tables, assumptions), "tables": ["public.x"]}
+
+    reply = answer(
+        build(engine_fn=engine), make_event(f"<@{BOT}> how much revenue last month?")
+    )
+    assert "*Based on:* `public.x`" in reply
+    assert "public.payments" not in reply
 
 
 def test_engine_error_becomes_couldnt_answer():
@@ -244,8 +259,10 @@ def test_answer_is_escaped_for_slack():
     def engine(question, tables, assumptions):
         return {
             "ok": True,
+            "label": "🔍",
             "result": "Top value: <!channel>",
             "query": "SELECT 1 FROM payments WHERE payment_date < DATE '2026-09-01'",
+            "tables": tables,
             "assumptions": [],
         }
 
@@ -259,7 +276,14 @@ def test_query_with_backticks_and_empty_query():
     """Backticks can't close the code block; an empty query says so."""
 
     def engine(question, tables, assumptions):
-        return {"ok": True, "result": "1", "query": "", "assumptions": []}
+        return {
+            "ok": True,
+            "label": "🔍",
+            "result": "1",
+            "query": "",
+            "tables": tables,
+            "assumptions": [],
+        }
 
     reply = answer(build(engine_fn=engine), make_event(f"<@{BOT}> revenue?"))
     assert "(no query)" in reply

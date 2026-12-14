@@ -221,8 +221,10 @@ def make_engine(datasets: dict[str, EngineDataset], agent_factory=GuardedAgent):
             text, query = None, ""
         return {
             "ok": text is not None,
+            "label": "🔍",
             "result": text or "",
             "query": query,
+            "tables": list(tables),
             # The analysis date is in the answer's footer, not an assumption.
             "assumptions": [],
         }

@@ -231,8 +231,10 @@ def test_engine_answers_with_result_and_query():
     )
 
     assert outcome["ok"] is True
+    assert outcome["label"] == "🔍"
     assert outcome["result"] == "1,234"
     assert outcome["query"] == "SELECT SUM(amount_usd) FROM payments"
+    assert outcome["tables"] == ["public.payments"]
     # The analysis date is in the footer, not an assumption.
     assert outcome["assumptions"] == []
 
