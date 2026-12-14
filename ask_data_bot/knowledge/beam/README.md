@@ -7,5 +7,5 @@ copy the file again and note the commit here.
 - `index.yaml`: the knowledge index. Triage reads each table's name and description to decide
   whether the bot can answer a question (`ask_data_bot/triage/index.py`).
 
-Which tables v1 answers from is set in code (`V1_VIEWS` in `ask_data_bot/triage/index.py`),
-not in this folder.
+The bot answers from every table listed here: each has a PandasAI schema file, written by hand,
+in `ask_data_bot/engine/schemas/`. A table added to the index needs a schema file too.

@@ -15,30 +15,14 @@ How it's used:
 - When the PR is merged, move the item under Done, with its PR number, in the next PR.
 - Every code PR updates the docs/DECISIONS.md entries its change makes stale, and may touch
   docs/DECISIONS.md, docs/build-assumptions.md and this file.
-- The bot keeps answering end to end after every PR. Until items 16 and 17 land, Triage's
-  code refuses a question on tables the Engine hasn't loaded, or on more than one table, with
-  a reason that says so: a temporary rule those items remove.
+- The bot keeps answering end to end after every PR. Until item 17 lands, Triage's code
+  refuses a question on more than one table, with a reason that says so: a temporary rule
+  that item removes (item 16 removed the one for tables the Engine hadn't loaded).
 
 Open items come first, in build order; finished ones are under Done at the end. Numbers stay
 as given, so 6 and 7 keep theirs. Item 8 (PandasAI in a Docker sandbox) left v1 with
 docs/MVP.md: running without it is an accepted risk (MVP, Engine), and it is the later fix.
 Its number isn't reused.
-
-## 15. No refusing caps
-
-- **Branch:** `fix/engine-caps`
-- **Goal:** a long table is cut instead of refused, and an empty result gets its own reply.
-- **Closes:** "the 50-row / 3,000-character caps; C6 and C8 fail today, C7 may."
-- **May touch:** `ask_data_bot/engine/reasoner.py`, `ask_data_bot/output/`, tests.
-- **Out of scope:** charts, percentages.
-- **Done when:**
-  - A table over 100 rows is posted cut at 100, with "showing 100 of N rows"; no length cap
-    that refuses. Widened in review: a result over 8,000 characters is cut too, with a note,
-    since a reply over Slack's message limit isn't posted at all.
-  - An empty result or a NaN replies "No data for that period."
-  - PandasAI is told to answer as a number, text or table, never a chart.
-  - An answer still needs at least one checked query that ran.
-  - Offline tests cover the cut, the empty result and the NaN.
 
 ## 16. All index tables
 
@@ -48,6 +32,8 @@ Its number isn't reused.
   joins" part is in item 17).
 - **May touch:** `ask_data_bot/engine/` (new schema files, `semantic_layer.py`),
   `ask_data_bot/triage/` (`V1_VIEWS`, the temporary rule for unloaded tables), tests.
+  Widened in the build: `main.py`, to set the search_path to `public,marts,ml`, since the
+  read-only role finds only public and PandasAI needs bare table names.
 - **Out of scope:** joins (item 17), editing `index.yaml` (re-copy only).
 - **Done when:**
   - Hand-written schema files, from the Beam table files, for `public.sessions`,
@@ -366,3 +352,19 @@ Before the backlog: graph skeleton with real Intake and Output (PR #4).
   - No code check on the generated Python and no secret search in the answer.
   - The schema files have no "no joins, no WITH" left.
   - Offline tests cover each rule, plus a WITH and a window-function query passing.
+
+### 15. No refusing caps (PR #22)
+
+- **Branch:** `fix/engine-caps`
+- **Goal:** a long table is cut instead of refused, and an empty result gets its own reply.
+- **Closes:** "the 50-row / 3,000-character caps; C6 and C8 fail today, C7 may."
+- **May touch:** `ask_data_bot/engine/reasoner.py`, `ask_data_bot/output/`, tests.
+- **Out of scope:** charts, percentages.
+- **Done when:**
+  - A table over 100 rows is posted cut at 100, with "showing 100 of N rows"; no length cap
+    that refuses. Widened in review: a result over 8,000 characters is cut too, with a note,
+    since a reply over Slack's message limit isn't posted at all.
+  - An empty result or a NaN replies "No data for that period."
+  - PandasAI is told to answer as a number, text or table, never a chart.
+  - An answer still needs at least one checked query that ran.
+  - Offline tests cover the cut, the empty result and the NaN.

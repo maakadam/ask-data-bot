@@ -88,9 +88,9 @@ wasn't tested.
 | C6 | As an analyst, I ask for signups per day over a quarter (about 90 rows), and get the table. | Built (item 15, no cap below 100 rows); to check by hand |
 | C7 | As an analyst, I ask for each payment method's share of revenue. | Not tested; window functions allowed since item 14 |
 | C8 | As a PM, I ask about a period with no data (for example 2024), and am told there is no data for it. | Built (item 15, "No data for that period."); to check by hand |
-| C9 | As a PM, I ask how many active users we had last month. | "Not in the bot yet" (Q3) |
-| C10 | As a PM, I ask for our trial-to-paid conversion rate, counting only trials that have ended. | "Not in the bot yet" (Q4) |
-| C11 | As an analyst, I ask about subscriptions, plans or churn. | "Not in the bot yet" |
+| C9 | As a PM, I ask how many active users we had last month. | Built (item 16, sessions); Q3 to check by hand |
+| C10 | As a PM, I ask for our trial-to-paid conversion rate, counting only trials that have ended. | Built (item 16, trials); Q4 to check by hand |
+| C11 | As an analyst, I ask about subscriptions, plans or churn. | Built for one table (item 16); monthly churn needs payments too (item 17) |
 | C12 | As a marketer, I ask for revenue by region, which needs two tables (a join). | "Not in the bot yet" |
 | C13 | Every answer says which tables it used and what it assumed, is labelled ✅ (verified lane) or 🔍 "check before sharing" (exploratory lane), and is followed by its query in the thread. | Works for 🔍 and ✅ (item 13) |
 | C14 | As a PM, I see how the bot read my question ("I read this as: …"), so I can tell if it misunderstood me. | Works |
@@ -289,6 +289,5 @@ before acceptance, if the user decides to.
 
 ## Gaps between this spec and the build
 
-- Only payments and users are in the bot, one table per question, with no joins.
-- docs/DECISIONS.md still describes the v1 build as it is (`V1_VIEWS`, two tables are "not
-  in the bot yet", no joins). Each entry is updated in the PR that changes that code.
+- One table per question, with no joins.
+- docs/DECISIONS.md still describes the v1 build as it is (no joins). Each entry is updated in the PR that changes that code.
