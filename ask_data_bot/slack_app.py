@@ -15,6 +15,10 @@ from ask_data_bot.output.formatter import WORKING_ON_IT, format_couldnt_answer
 
 logger = logging.getLogger("ask_data_bot")
 
+# The query's snippet in the thread: Slack shows the title above it.
+QUERY_FILENAME = "query.sql"
+QUERY_TITLE = "Query"
+
 
 def parse_allowlist(value: str | None) -> set[str]:
     """Turn a comma-separated env var (``"C123, C456"``) into a set of Slack IDs."""
@@ -93,13 +97,50 @@ def send_reply(
     return posted is not None
 
 
+def send_query(
+    client,
+    question_id: str,
+    channel: str,
+    thread_ts: str,
+    query: str,
+    query_reply: str,
+) -> None:
+    """Upload the query to the thread as an SQL snippet; never raises.
+
+    Slack shows a snippet folded and highlighted. If the upload fails (for
+    example, the app lacks the ``files:write`` scope), ``query_reply``, the
+    query as a text message, is posted instead.
+    """
+    try:
+        client.files_upload_v2(
+            channel=channel,
+            thread_ts=thread_ts,
+            content=query,
+            filename=QUERY_FILENAME,
+            title=QUERY_TITLE,
+            snippet_type="sql",
+        )
+    except Exception as error:  # Fall back to the text message.
+        log_step(
+            question_id,
+            "slack",
+            "upload_failed",
+            kind="query",
+            error=slack_error(error),
+        )
+        post_in_thread(client, question_id, channel, thread_ts, query_reply, "query")
+        return
+    log_step(question_id, "slack", "uploaded", kind="query")
+
+
 def handle_mention(graph, event: dict, client) -> None:
     """Run one mention through the graph and post the replies in its thread.
 
     The graph is streamed one step at a time, so "working on it…" is posted
     only after Intake lets the question through, and later edited into the
     reply. Outside the allowed channels the graph's reply is ``None`` and
-    nothing is posted. An answer's query follows, only if the answer went out.
+    nothing is posted. An answer's query follows as an SQL snippet, only if
+    the answer went out.
 
     Parameters
     ----------
@@ -113,6 +154,7 @@ def handle_mention(graph, event: dict, client) -> None:
     intake = {}
     working_ts = None
     reply = None
+    query = ""
     query_reply = None
     try:
         for update in graph.stream({"event": event}, stream_mode="updates"):
@@ -131,6 +173,8 @@ def handle_mention(graph, event: dict, client) -> None:
                         )
                 if "reply" in values:
                     reply = values["reply"]
+                if "query" in values:
+                    query = values["query"]
                 if "query_reply" in values:
                     query_reply = values["query_reply"]
     except Exception as error:  # The graph has its own safety nets; this is the last.
@@ -150,14 +194,15 @@ def handle_mention(graph, event: dict, client) -> None:
             reply,
         )
         # The query alone, under no answer, would make no sense.
+        # Output sets query_reply only for an answer with a query.
         if sent and query_reply:
-            post_in_thread(
+            send_query(
                 client,
                 intake["question_id"],
                 intake["channel_id"],
                 intake["thread_ts"],
+                query.strip(),
                 query_reply,
-                "query",
             )
     else:
         # Say so in the log, so a deliberate silence doesn't look like a hang.

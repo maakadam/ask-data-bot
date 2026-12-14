@@ -17,14 +17,16 @@ class FakeClient:
     """Records every post and edit instead of sending them to Slack.
 
     ``errors`` are raised one per post, in order, before posting works again;
-    ``update_errors`` the same for edits.
+    ``update_errors`` and ``upload_errors`` the same for edits and uploads.
     """
 
-    def __init__(self, errors=(), update_errors=()):
+    def __init__(self, errors=(), update_errors=(), upload_errors=()):
         self.posts = []
         self.updates = []
+        self.uploads = []
         self.errors = list(errors)
         self.update_errors = list(update_errors)
+        self.upload_errors = list(upload_errors)
 
     def chat_postMessage(self, channel, thread_ts, text, blocks=None):
         if self.errors:
@@ -41,6 +43,12 @@ class FakeClient:
             {"channel": channel, "ts": ts, "text": text, "blocks": blocks}
         )
         return {"ok": True, "ts": ts}
+
+    def files_upload_v2(self, **kwargs):
+        if self.upload_errors:
+            raise self.upload_errors.pop(0)
+        self.uploads.append(kwargs)
+        return {"ok": True}
 
 
 class FailAnswerClient(FakeClient):
@@ -82,7 +90,7 @@ def ask(client, text="<@U000BOT> what was revenue?", graph=None):
     handle_mention(graph or build(), make_event(text), client)
 
 
-def test_answer_edits_working_into_the_answer_then_posts_the_query(caplog):
+def test_answer_edits_working_into_the_answer_then_uploads_the_query(caplog):
     """An answered question: "working on it" is edited into the answer, in blocks.
 
     Each Slack call is logged, so the trace ends at the reply.
@@ -90,7 +98,11 @@ def test_answer_edits_working_into_the_answer_then_posts_the_query(caplog):
     client = FakeClient()
     with caplog.at_level("INFO", logger="ask_data_bot"):
         ask(client)
-    for decision in ("posted kind=working", "updated kind=reply", "posted kind=query"):
+    for decision in (
+        "posted kind=working",
+        "updated kind=reply",
+        "uploaded kind=query",
+    ):
         assert f"step=slack decision={decision}" in caplog.text
     assert client.posts[0]["text"] == WORKING_ON_IT
     [update] = client.updates
@@ -99,13 +111,32 @@ def test_answer_edits_working_into_the_answer_then_posts_the_query(caplog):
     assert "Revenue: $1,234.00" in update["text"]
     assert "SELECT" not in update["text"]
     assert update["blocks"] == to_blocks(update["text"])
+    assert client.uploads == [
+        {
+            "channel": CHANNEL,
+            "thread_ts": "1000000000.000100",
+            "content": "SELECT SUM(amount_usd) FROM payments",
+            "filename": "query.sql",
+            "title": "Query",
+            "snippet_type": "sql",
+        }
+    ]
+    [post] = client.posts
+    assert post["channel"] == CHANNEL
+    assert post["thread_ts"] == "1000000000.000100"
+
+
+def test_failed_upload_posts_the_query_as_text(caplog):
+    """Without the files:write scope, the query still comes, as a text message."""
+    client = FakeClient(upload_errors=[slack_api_error("missing_scope")])
+    with caplog.at_level("INFO", logger="ask_data_bot"):
+        ask(client)
+    assert client.uploads == []
     assert client.posts[1]["text"] == (
         "*Query:*\n```SELECT SUM(amount_usd) FROM payments```"
     )
-    assert len(client.posts) == 2
-    for post in client.posts:
-        assert post["channel"] == CHANNEL
-        assert post["thread_ts"] == "1000000000.000100"
+    assert "decision=upload_failed kind=query error=missing_scope" in caplog.text
+    assert "decision=posted kind=query" in caplog.text
 
 
 def test_reply_in_thread_goes_to_that_thread():
@@ -124,6 +155,7 @@ def test_refusal_edits_working_into_the_refusal():
     assert [post["text"] for post in client.posts] == [WORKING_ON_IT]
     [update] = client.updates
     assert update["text"].startswith("We don't have that data")
+    assert client.uploads == []
 
 
 def test_blocked_question_gets_only_the_blocked_reply():
@@ -164,10 +196,10 @@ def test_network_error_on_working_post_still_answers(caplog):
     with caplog.at_level("INFO", logger="ask_data_bot"):
         ask(client)
     assert client.updates == []
-    assert len(client.posts) == 2
-    assert "Revenue: $1,234.00" in client.posts[0]["text"]
-    assert client.posts[0]["blocks"] == to_blocks(client.posts[0]["text"])
-    assert client.posts[1]["text"].startswith("*Query:*")
+    [post] = client.posts
+    assert "Revenue: $1,234.00" in post["text"]
+    assert post["blocks"] == to_blocks(post["text"])
+    assert len(client.uploads) == 1
     assert "decision=post_failed kind=working error=TimeoutError" in caplog.text
     assert "step=engine decision=ok" in caplog.text
 
@@ -180,7 +212,8 @@ def test_failed_edit_falls_back_to_a_new_post(caplog):
     assert client.updates == []
     assert client.posts[0]["text"] == WORKING_ON_IT
     assert "Revenue: $1,234.00" in client.posts[1]["text"]
-    assert client.posts[2]["text"].startswith("*Query:*")
+    assert len(client.posts) == 2
+    assert len(client.uploads) == 1
     assert "decision=update_failed kind=reply error=message_not_found" in caplog.text
     assert "decision=posted kind=reply" in caplog.text
 
@@ -191,6 +224,7 @@ def test_no_query_when_the_answer_failed(caplog):
     with caplog.at_level("INFO", logger="ask_data_bot"):
         ask(client)
     assert [post["text"] for post in client.posts] == [WORKING_ON_IT]
+    assert client.uploads == []
     assert "kind=query" not in caplog.text
 
 
@@ -202,6 +236,7 @@ def test_graph_error_after_intake_gets_couldnt_answer():
     [update] = client.updates
     assert "couldn't answer" in update["text"]
     assert "q000test0001" in update["text"]
+    assert client.uploads == []
 
 
 def test_parse_allowlist():
