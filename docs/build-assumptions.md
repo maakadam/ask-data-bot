@@ -3,47 +3,38 @@
 One line each: assumptions not covered by the prompt or docs.
 
 - SLACK_SIGNING_SECRET was added because the course asks for it. Socket Mode does not use it, but it is treated as a secret (checked by `scripts/check_credentials.py`) in case the bot moves to an HTTP endpoint.
-- The couldn't-answer reply says "ask the analytics team" (docs/MVP.md) since item 12, in place of the placeholder `#analytics`.
 - Questions over 500 characters are blocked. No limit was given; 500 fits any real question.
 - The question ID is the first 12 hex characters of a UUID4: short enough to quote, unique enough for the log.
 - Since item 7, the Engine returns its raw result (`EngineResult.result`): a number, a string as PandasAI gave it, or a table; Output turns it into text, a table in a code block. A chart is not posted (couldn't answer): v1 replies are text only. Rates come out as PandasAI computed them (0.5332, not 53.32%).
-- Triage refusals carry an optional `suggestion` (what to offer instead, as in Q5), added after the fixed refusal text.
-- Log lines hold the step, decision and short fields only, not the question text or results; inputs and outputs are still deferred: the real Triage logs only its route and view, and a rejected LLM reply only its error type.
+- Log lines hold the step, decision and short fields only (route, tables, metric, error type), never the question text, the reasons or the results.
 - The thread to reply in is the message's `thread_ts`, or its `ts` if it starts a new thread.
 - The allowed channels come from `SLACK_ALLOWED_CHANNELS`, as comma-separated Slack channel IDs.
-- Until item 4, `main.py` used a placeholder Engine that returned a fixed text with no numbers, so no made-up figure reached Slack. (Triage was a placeholder too until item 3.)
-- The bot is started with `poetry run python -m ask_data_bot.main` and only answers while that process runs.
 - No check for a mention that Slack delivers twice (for example after a Socket Mode reconnect): it is rare, and the thread would only get a second answer. Revisit if it shows up in the log.
 - `slack_sdk` is imported directly (for `SlackApiError`) without being listed in `pyproject.toml`: slack-bolt is built on it and always installs it.
 - Triage uses `gpt-4.1-mini` (the user's choice), set as `TRIAGE_MODEL` in `main.py` rather than an env var, with a 30-second timeout and 2 retries.
-- View names are the full table names (`table` in each table file: `public.payments`, `public.users`), so the reply says "Based on the `public.payments` view".
 - Triage assumptions are only how the LLM read an unclear word; dates and periods are left out of them, because the answer's footer states the analysis date. Triage gets the date (and "last month is August 2026") in its prompt.
 - A table the LLM names twice counts once (`public.payments` twice is an answer on `public.payments`).
 - Table names from the LLM must match a v1 table name exactly; no trimming or case fixes. A near miss ends in the couldn't-answer reply.
-- `V1_SUGGESTION` (the sentence after every refusal) is written by hand from the two v1 table descriptions; update it when `V1_VIEWS` changes. It lives in `triage/index.py`, not in `output/formatter.py`, because item 5 doesn't touch the output; the formatter adds it after the refusal text as before.
-- The prompt examples are made up, and none is one of the manual-test questions or close to one, so the manual check tests matching, not memory.
+- The prompt examples are made up; the ones near a test question are reworded from it, so the manual check tests matching, not memory.
 - The prompt files are read once when the Router is built, so a missing file stops the bot at startup, not on the first question.
 - Since item 15, a result is cut at 8,000 characters (whole lines kept; one line longer than that is cut mid-line), on top of the 100-row cut; the escaping for Slack after the cut can add a few characters. A one-cell table counts as text.
 - A table result whose labels are in its index (a pandas groupby) gets them back as columns before it is posted.
 - The Engine model is `ENGINE_MODEL` in `main.py` (`gpt-4.1-mini`, like Triage), with a 60-second timeout and PandasAI's `max_retries` at 2 (default 3), to keep replies fast.
-- The query in the reply is the SQL PandasAI wrote, with its table name (`payments`, not `public.payments`); the "Based on" line names the full view. With several queries in one answer, they are joined with `;`.
+- The query in the reply is the SQL PandasAI wrote, with its table name (`payments`, not `public.payments`); the "Based on" line names the full table. With several queries in one answer, they are joined with `;`.
 - The PandasAI source table is the bare name (`payments`): PandasAI 3.0.0 quotes `public.payments` as one identifier. The read-only role's `search_path` must include `public` (Postgres default; checked 2026-12-14).
 - The schema files drop the note on 235 paid subscriptions with no payments: it is about public.subscriptions, and a count on payments alone never includes them.
 - The analysis date is in `ask_data_bot/config.py` (the bot's fixed settings), with `last_complete_month()`: Triage, the Engine and Output all import it, and `graph.py` can't hold it because it imports the formatter. A Python constant, not a YAML file or env var: MVP.md hard-codes the date, and a file would still need a loader.
 - The analysis date is in the footer of answers only, not of the couldn't-answer reply, which has no data to date.
-- Until item 12 shows the rewritten question ("I read this as: …"), a reply doesn't say which month "last month" became (August 2026): only the footer's "Data up to 2026-09-24" shows the date.
 - Intake no longer keeps the asker's Slack user ID: nothing reads it since the per-user allowlist went.
-- The secrets searched for in an answer are `OPENAI_API_KEY`, the three Slack values, `DB_PASS`, `DB_USER` and `DB_HOST`; values under 8 characters are skipped, since they could match an ordinary word. No list was given.
-- The generated code may import pandas, numpy, datetime and math: enough for the pandas steps after a query. No list was given; widen it if a test question needs another module.
 - `sqlglot` is imported directly by the guardrails without being listed in `pyproject.toml`: pandasai depends on it and pins its version.
 - PandasAI creates an empty `exports/charts/` folder when an agent starts; it is in `.gitignore`.
 - `V1_NOTES` is empty since item 10 (the churn note went); a note is added only when a test question shows a trap.
 - In an answer, a table name from the LLM outside the v1 tables still ends in the couldn't-answer reply, not a refusal (a refusal goes through whatever tables come with it): it is a bad LLM reply, and "we don't have that data" would be wrong for data we have under another name. Item 10 says only "else refuse".
 - An answer whose rewritten question is empty goes to the Engine with the user's own words, not to the couldn't-answer reply.
-- The temporary rule's refusal reasons are "the bot can't answer questions on this data yet." and "the bot can't yet combine these kinds of data in one question.", after "We don't have that data: ". No wording was given. The LLM's reason is asked for as a lower-case phrase that follows the same prefix.
+- The LLM's refusal reason is asked for as a lower-case phrase that follows "We don't have that data: ".
 - The refusal reason is trimmed, and a blank one gives the fixed "We don't have that data."; reasons and the rewritten question are not logged, only the route and the table names.
 - Since item 12, the "Based on" line lists the tables the lane returned (the Engine returns the tables it was given), each in code format.
-- Item 11: only the tables in `V1_VIEWS` list their columns in the Triage prompt, since only they have schema files; the other index tables keep their description alone until item 16 loads them, and the prompt tells the LLM to match those by description. The column lines show the name and description only, not the type or the `role` key.
+- Item 11: the column lines in the Triage prompt show the name and description only, not the type or the `role` key.
 - Item 11: the Triage prompt's Germany example became "signups from the US", because the `country` column's description now says a single country such as Germany can't be answered.
 - Item 20: `check_route` ignores blank entries in `missing`, and checks `missing` before the table names, so a reply with a gap and an unknown table is a refusal, not the couldn't-answer reply. The `missing` rule in the prompt counts only a column read as a stand-in, not an ordinary reading of a word (`revenue means payments` stays an assumption), so questions 1 and 2 aren't refused.
 - Item 12: the label is the emoji alone (`"🔍"` or `"✅"`) in the lane result; Output maps it to the label line, and an unknown label gets the 🔍 line.
@@ -71,7 +62,6 @@ One line each: assumptions not covered by the prompt or docs.
 - Item 17: the code doesn't check that the tables Triage named connect through the joins; without a join, the question tells the LLM to use one query per table, and the guardrail blocks any join between them.
 - Item 17 review: a join key in `ON` must name its table or alias on both sides (`u.user_id = s.user_id`); a bare `user_id` can't be checked, so the join is blocked and PandasAI retries with the keys in the error.
 - Item 17 review: a GROUP BY key and a selected column are the same when their names match and their tables match or one has none (`u.country` and `country`).
-- Item 17: the measures left out in item 16 because they need a join (missed renewals, `trial_day`, churn by country) stay out: the item adds the joins only.
 - Item 17: users' Engine description says it breaks any metric down by region or signup device through the joins (was: signups only, since v1 had no joins).
 - Item 18: the README lists the Slack app setup Socket Mode and `app_mention` need (an app-level token with `connections:write`, bot scopes `app_mentions:read` and `chat:write`); it was set up by hand and never written down before.
 - Item 18: the README calls the bot `@ask-data-bot` in its example and says to use the name it shows in the channel, since the Slack app's display name isn't in the repo.
