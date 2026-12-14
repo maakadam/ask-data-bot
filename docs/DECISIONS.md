@@ -9,7 +9,15 @@ gives the decision and why; its backlog item (docs/BACKLOG.md) leads to the PR w
   Considered and dropped: plain Python functions (simpler now, a rewrite when the full design lands).
 - **No checkpointer and no `interrupt`.** Memory is the Slack thread: each mention is a new run.
 - **The graph takes its LLM, PandasAI and stored-query calls as functions (`triage_fn`, `engine_fn`, `metrics_fn`).** The smoke test runs the whole flow offline with fakes.
-- **LangSmith off for now.** It would send questions and Slack user IDs to an outside service. Revisit for evals after v1.
+- **LangSmith off for now.** It would send questions and Slack user IDs to an outside service. The eval (item 22) doesn't need it either.
+
+## Eval
+- **The course's eval kit lives in `eval/`, copied without its git history, and calls the bot's code directly.** `ask_bot()` sends the question through the same graph the Slack app uses (`build_graph` in `main.py`, then `answer()`), so the eval scores the real bot, Intake to Output, with no Slack. The graph is built on the first question, not on import.
+- **The eval asks in a made-up channel (`eval`), allowed only in the eval's graph.** The Intake channel check still runs; Slack's own allowlist is untouched.
+- **`ask_bot()` returns the first message without its footer, and not the query.** The footer's date (2026-09-24) is in every answer, and the query's dates and literals would let a number check pass by accident. The "I read this as" line stays: it is part of the answer, so an expected number shouldn't be one the question itself holds.
+- **The checks are the kit's own, simple ones, so every failure and every refusal pass is read by hand.** A refusal passes on a decline phrase anywhere, an assumption such as "emails are not available" included, even if the bot answered.
+- **If the bot can't be built (a missing env var, the database down), the run stops before any question.** Otherwise each question would try again and a 0-of-20 run would be saved like a score.
+- **Eval runs (`eval/runs/`) are committed.** They hold the questions and the bot's replies, which are aggregates only (no rows about single users), and they are the evidence for the baseline and after-fix scores. Each run is checked for personal data before it's committed; this is the one exception to "never commit query results" in AGENTS.md.
 
 ## Docs
 - **The v1 scope is locked in docs/MVP.md, and changes only with the user's OK.** The build kept adding limits that narrowed what the bot could answer; one short file makes new scope something to argue in. PROJECT_CONTEXT.md keeps the full design.

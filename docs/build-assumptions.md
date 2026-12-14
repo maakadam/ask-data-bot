@@ -60,3 +60,7 @@ One line each: assumptions not covered by the prompt or docs. Decisions with the
 - A one-cell table shows as `name: value`, unless its column has no name (a pandas Series gives `0`); it counts as text for the cut.
 - A table whose cells are all empty (a SUM over a period with no rows gives NULL) is an empty period, like a NaN or no rows: "No data for that period.", also for a question with no period. A table with some empty cells is data.
 - The cut note reads "_Showing 100 of 1,234 rows._", in italics under the table's code block. A result over 8,000 characters is cut at a line end (one line longer than that is cut mid-line); escaping for Slack after the cut can add a few characters.
+
+## Eval
+- The eval's fake Slack event has the question as its text, the channel `eval` and `ts` `"0"`: the graph needs a channel and a thread, and nothing is posted.
+- `ask_bot()` returns `""` when the graph has no reply to post (Intake posts nothing for some blocked messages), so the eval counts it as a fail instead of crashing.
