@@ -2,7 +2,7 @@
 
 Simple brakes against the LLM's own mistakes (docs/MVP.md, Engine), not
 hardening against an attacker. A query must be one SELECT on the tables
-Triage named; it returns only aggregates, shows ID columns only counted,
+Triage named, joined only on the keys in their table files; it returns only aggregates, shows ID columns only counted,
 doesn't group by a raw timestamp and doesn't read today's date. Everything
 else is allowed: WITH, window functions, any aggregate or function. The
 read-only database role is the backstop.
@@ -51,7 +51,16 @@ def is_group_key(projection: exp.Expression, position: int, keys: list) -> bool:
         alias = projection.alias.lower()
         if isinstance(key, exp.Column) and alias and key.name.lower() == alias:
             return True
-        if key == projection.unalias():
+        column = projection.unalias()
+        if key == column:
+            return True
+        # The same column with and without its table: u.country and country.
+        if (
+            isinstance(key, exp.Column)
+            and isinstance(column, exp.Column)
+            and key.name.lower() == column.name.lower()
+            and (not key.table or not column.table or key.table == column.table)
+        ):
             return True
     return False
 
@@ -150,11 +159,94 @@ def grouped_expressions(key: exp.Expression, query: exp.Select) -> list:
     return found
 
 
+def is_table(source: exp.Expression, ctes: dict) -> bool:
+    """Say whether a FROM or JOIN part is a real table, not a WITH part or a function."""
+    return (
+        isinstance(source, exp.Table)
+        and bool(source.name)
+        and not (source.name.lower() in ctes and not source.db)
+    )
+
+
+def joined_on_a_key(join: exp.Join, alias: str, tables: dict, join_keys: set) -> bool:
+    """Say whether a join links its table to an earlier table on a given key.
+
+    Parameters
+    ----------
+    join : sqlglot.exp.Join
+        The join, whose own part is a real table.
+    alias : str
+        The name the query uses for that table, in lower case.
+    tables : dict of str to str
+        The real tables of the SELECT so far, this one included: the name the
+        query uses for each, in lower case, to its bare table name.
+    join_keys : set of frozenset of str
+        The allowed joins, each a pair of ``table.column``.
+    """
+    joined = tables[alias]
+    if join.args.get("on"):
+        for equal in join.args["on"].find_all(exp.EQ):
+            sides = [equal.left, equal.right]
+            if not all(isinstance(side, exp.Column) for side in sides):
+                continue
+            used = [side.table.lower() for side in sides]
+            if alias not in used or not all(name in tables for name in used):
+                continue
+            pair = frozenset(
+                f"{tables[name]}.{side.name.lower()}"
+                for name, side in zip(used, sides)
+            )
+            if pair in join_keys:
+                return True
+    for column in join.args.get("using") or []:
+        name = column.name.lower()
+        for other_alias, other in tables.items():
+            pair = frozenset((f"{joined}.{name}", f"{other}.{name}"))
+            if other_alias != alias and pair in join_keys:
+                return True
+    return False
+
+
+def check_joins(query: exp.Select, ctes: dict, join_keys: set) -> None:
+    """Check that real tables are joined only on the given keys.
+
+    A join between two real tables needs an ``ON`` with one of the allowed
+    key pairs, both columns named with their table (``p.subscription_id =
+    s.subscription_id``), or ``USING`` on one. So a cross join, a comma join
+    or a join on other columns is blocked. A join to a WITH part, a subquery
+    or a function such as ``generate_series`` is free.
+
+    Raises
+    ------
+    GuardrailError
+        If two real tables are joined another way.
+    """
+    for select in query.find_all(exp.Select):
+        tables = {}
+        source = select.args["from"].this if select.args.get("from") else None
+        if source is not None and is_table(source, ctes):
+            tables[source.alias_or_name.lower()] = source.name.lower()
+        for join in select.args.get("joins") or []:
+            if not is_table(join.this, ctes):
+                continue
+            alias = join.this.alias_or_name.lower()
+            earlier = bool(tables)
+            tables[alias] = join.this.name.lower()
+            if earlier and not joined_on_a_key(join, alias, tables, join_keys):
+                keys = sorted(" = ".join(sorted(pair)) for pair in join_keys)
+                raise GuardrailError(
+                    "Join two tables only on the keys given with the question, "
+                    "written with their table names or aliases: "
+                    f"{'; '.join(keys) or 'none, so never join these tables'}."
+                )
+
+
 def check_sql(
     sql: str,
     table_names: set[str],
     id_columns: set[str],
     time_columns: set[str],
+    join_keys: set = frozenset(),
 ) -> None:
     """Check a query against the Engine guardrails.
 
@@ -170,6 +262,10 @@ def check_sql(
         counted; in WHERE, JOIN and inner queries they may be used freely.
     time_columns : set of str
         The timestamp columns, in lower case. GROUP BY may not use one raw.
+    join_keys : set of frozenset of str, optional
+        The joins allowed between the tables, each a pair of
+        ``table.column`` in PandasAI's bare names and lower case. Two real
+        tables may be joined only on one of them.
 
     Raises
     ------
@@ -204,6 +300,7 @@ def check_sql(
                 f"Only the tables {', '.join(sorted(table_names))} may be "
                 f"queried, not {name}."
             )
+    check_joins(query, ctes, join_keys)
 
     # The rest is about what the query returns: the outer SELECT. Either it
     # aggregates, and then every column is an aggregate or a GROUP BY key, or

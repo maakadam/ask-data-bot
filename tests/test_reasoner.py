@@ -22,6 +22,7 @@ from ask_data_bot.engine.guardrails import GuardrailError
 from ask_data_bot.engine.reasoner import (
     GuardedAgent,
     dated_question,
+    join_keys,
     join_lines,
     make_engine,
     raw_result,
@@ -151,8 +152,16 @@ def local_join_agent(tmp_path, monkeypatch):
     subscriptions = pai.DataFrame(
         pd.DataFrame({"subscription_id": [1, 2], "plan": ["monthly", "annual"]})
     )
+    to_subscriptions = {
+        "column": "subscription_id",
+        "to": "public.subscriptions.subscription_id",
+        "kind": "many_to_one",
+    }
     datasets = []
-    for view, df in (("public.payments", payments), ("public.subscriptions", subscriptions)):
+    for view, df, joins in (
+        ("public.payments", payments, [to_subscriptions]),
+        ("public.subscriptions", subscriptions, []),
+    ):
         datasets.append(
             {
                 "view": view,
@@ -161,7 +170,7 @@ def local_join_agent(tmp_path, monkeypatch):
                 "table_names": {df.schema.name},
                 "id_columns": {"subscription_id"},
                 "time_columns": set(),
-                "joins": [],
+                "joins": joins,
             }
         )
     return GuardedAgent(datasets), payments.schema.name, subscriptions.schema.name
@@ -195,6 +204,19 @@ def test_guarded_agent_runs_and_records_an_allowed_query(local_agent):
         "paypal": 100.0,
     }
     assert agent.queries == [sql]
+
+
+def test_guarded_agent_blocks_a_join_on_other_columns(local_join_agent):
+    # Review finding: a cross join counts every payment once per plan.
+    agent, payments, subscriptions = local_join_agent
+    sql = (
+        f"SELECT s.plan, SUM(p.amount_usd) FROM {payments} p, {subscriptions} s "
+        "GROUP BY s.plan"
+    )
+
+    with pytest.raises(GuardrailError, match="only on the keys"):
+        agent._execute_sql_query(sql)
+    assert agent.queries == []
 
 
 def test_guarded_agent_runs_the_code(local_agent):
@@ -542,12 +564,46 @@ def test_engine_three_tables_get_both_joins():
     assert agent.question.endswith("Question: Revenue by region.")
 
 
+def test_engine_says_when_tables_have_no_join():
+    # Review finding: with no join line, the LLM made one up.
+    engine, _, agent = make_fake_engine(NumberResponse(1234.0))
+
+    engine("Revenue and sessions.", ["public.payments", "public.sessions"], [])
+
+    assert "Join the tables only on these keys:" not in agent.question
+    assert "These tables have no join between them: never join them" in agent.question
+
+
+def test_engine_warns_that_joins_to_one_table_repeat_rows():
+    # Review finding: trials and sessions both join users.
+    engine, _, agent = make_fake_engine(NumberResponse(1.0))
+
+    engine(
+        "Sessions per subscriber.",
+        ["public.subscriptions", "public.sessions", "public.users"],
+        [],
+    )
+
+    assert "aggregate each on its own first" in agent.question
+
+
 def test_join_lines_skip_a_join_to_a_table_not_named():
     datasets = fake_datasets()
 
     lines = join_lines([datasets["public.sessions"], datasets["public.payments"]])
 
     assert lines == []
+
+
+def test_join_keys_are_the_joins_between_the_tables_as_pairs():
+    datasets = fake_datasets()
+    tables = ["public.payments", "public.subscriptions", "public.sessions"]
+
+    keys = join_keys([datasets[table] for table in tables])
+
+    assert keys == {
+        frozenset(("payments.subscription_id", "subscriptions.subscription_id"))
+    }
 
 
 def test_engine_gets_the_rewritten_question_and_triage_assumptions():

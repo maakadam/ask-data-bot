@@ -82,6 +82,10 @@ REGION_VIEWS = (
     PAYMENTS | SUBSCRIPTIONS | USERS,
     {"payment_id", "subscription_id", "user_id"},
     {"payment_date", "start_date", "end_date", "signup_date"},
+    {
+        frozenset(("payments.subscription_id", "subscriptions.subscription_id")),
+        frozenset(("subscriptions.user_id", "users.user_id")),
+    },
 )
 
 
@@ -98,10 +102,70 @@ REGION_VIEWS = (
         "WHERE p.payment_date >= DATE '2026-08-01' GROUP BY 1",
         "SELECT u.country, COUNT(DISTINCT s.user_id) FROM subscriptions s "
         "JOIN users u ON u.user_id = s.user_id GROUP BY u.country",
+        # The key the other way round, an extra condition, no aliases, USING.
+        "SELECT u.country, COUNT(*) FROM subscriptions s JOIN users u "
+        "ON s.user_id = u.user_id AND s.plan = 'annual' GROUP BY u.country",
+        "SELECT users.country, COUNT(*) FROM subscriptions JOIN users "
+        "ON users.user_id = subscriptions.user_id GROUP BY users.country",
+        "SELECT plan, SUM(amount_usd) FROM payments JOIN subscriptions "
+        "USING (subscription_id) GROUP BY plan",
+        # A WITH part joined to a table is free.
+        "WITH s AS (SELECT user_id, plan FROM subscriptions) "
+        "SELECT u.country, COUNT(*) FROM s JOIN users u ON u.user_id = s.user_id "
+        "GROUP BY u.country",
+        # Review finding: GROUP BY names the column with or without its table.
+        "SELECT u.country, SUM(p.amount_usd) FROM payments p "
+        "JOIN subscriptions s ON s.subscription_id = p.subscription_id "
+        "JOIN users u ON u.user_id = s.user_id GROUP BY country",
+        "SELECT country, SUM(p.amount_usd) FROM payments p "
+        "JOIN subscriptions s ON s.subscription_id = p.subscription_id "
+        "JOIN users u ON u.user_id = s.user_id GROUP BY u.country",
     ],
 )
 def test_check_sql_allows_a_join_over_the_named_tables(sql):
     check_sql(sql, *REGION_VIEWS)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        # Review finding: a comma or cross join counts every row many times.
+        "SELECT u.country, SUM(p.amount_usd) FROM payments p, users u GROUP BY 1",
+        "SELECT u.country, SUM(p.amount_usd) FROM payments p CROSS JOIN users u "
+        "GROUP BY 1",
+        # A join on columns that aren't a key pair.
+        "SELECT u.country, SUM(p.amount_usd) FROM payments p "
+        "JOIN users u ON u.user_id = p.subscription_id GROUP BY 1",
+        "SELECT u.country, COUNT(*) FROM subscriptions s "
+        "JOIN users u ON TRUE GROUP BY 1",
+        "SELECT u.country, COUNT(*) FROM subscriptions s "
+        "JOIN users u ON u.signup_date < s.start_date GROUP BY 1",
+        # A key without its table can't be checked.
+        "SELECT u.country, COUNT(*) FROM subscriptions s "
+        "JOIN users u ON user_id = user_id GROUP BY 1",
+        # A table joined to itself.
+        "SELECT a.country, COUNT(*) FROM users a JOIN users b "
+        "ON a.user_id = b.user_id GROUP BY 1",
+        # Inside a WITH part too.
+        "WITH t AS (SELECT u.country, p.amount_usd FROM payments p, users u) "
+        "SELECT country, SUM(amount_usd) FROM t GROUP BY country",
+    ],
+)
+def test_check_sql_blocks_a_join_off_the_keys(sql):
+    with pytest.raises(GuardrailError, match="only on the keys"):
+        check_sql(sql, *REGION_VIEWS)
+
+
+def test_join_error_names_the_keys_or_says_none():
+    with pytest.raises(GuardrailError, match="payments.subscription_id = "):
+        check_sql("SELECT COUNT(*) FROM payments p, users u", *REGION_VIEWS)
+    with pytest.raises(GuardrailError, match="none, so never join"):
+        check_sql(
+            "SELECT COUNT(*) FROM payments p, users u",
+            PAYMENTS | USERS,
+            set(),
+            set(),
+        )
 
 
 def test_check_sql_blocks_a_join_to_a_table_not_named():

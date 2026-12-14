@@ -72,6 +72,7 @@ class GuardedAgent(Agent):
         self.id_columns = {
             name.lower() for dataset in datasets for name in dataset["id_columns"]
         }
+        self.join_keys = join_keys(datasets)
         self.queries: list[str] = []
         self.last_result: pd.DataFrame | None = None
 
@@ -92,18 +93,20 @@ class GuardedAgent(Agent):
         This overrides a private PandasAI method (pandasai 3.0.0, pinned):
         it is where the generated code's ``execute_sql_query`` calls land.
         """
-        check_sql(query, self.table_names, self.id_columns, self.time_columns)
+        check_sql(
+            query, self.table_names, self.id_columns, self.time_columns, self.join_keys
+        )
         result = super()._execute_sql_query(query)
         self.queries.append(query)
         self.last_result = result
         return result
 
 
-def join_lines(datasets: list[EngineDataset]) -> list[str]:
-    """List the joins between the given tables, from their table files.
+def joins_between(datasets: list[EngineDataset]) -> list[tuple[str, str, str]]:
+    """Return the joins between the given tables, from their table files.
 
-    A join is listed only when both its tables are given; PandasAI's SQL
-    names a table by its dataset name, so the lines do too.
+    A join is returned only when both its tables are given. PandasAI's SQL
+    names a table by its dataset name, so the columns are named that way.
 
     Parameters
     ----------
@@ -112,22 +115,48 @@ def join_lines(datasets: list[EngineDataset]) -> list[str]:
 
     Returns
     -------
-    list of str
-        One line per join, for example ``- payments.subscription_id =
-        subscriptions.subscription_id (many to one)``.
+    list of tuple of (str, str, str)
+        For each join, its two columns and its kind, for example
+        ``("payments.subscription_id", "subscriptions.subscription_id",
+        "many_to_one")``.
     """
     names = {dataset["view"]: dataset["name"] for dataset in datasets}
-    lines = []
+    joins = []
     for dataset in datasets:
         for join in dataset["joins"]:
             to_table, to_column = join["to"].rsplit(".", 1)
             if to_table in names:
-                kind = join["kind"].replace("_", " ")
-                lines.append(
-                    f"- {dataset['name']}.{join['column']} = "
-                    f"{names[to_table]}.{to_column} ({kind})"
+                joins.append(
+                    (
+                        f"{dataset['name']}.{join['column']}",
+                        f"{names[to_table]}.{to_column}",
+                        join["kind"],
+                    )
                 )
-    return lines
+    return joins
+
+
+def join_keys(datasets: list[EngineDataset]) -> set[frozenset[str]]:
+    """Return the joins between the given tables as pairs, for the guardrail."""
+    return {
+        frozenset((left.lower(), right.lower()))
+        for left, right, _ in joins_between(datasets)
+    }
+
+
+def join_lines(datasets: list[EngineDataset]) -> list[str]:
+    """List the joins between the given tables, for the question.
+
+    Returns
+    -------
+    list of str
+        One line per join, for example ``- payments.subscription_id =
+        subscriptions.subscription_id (many to one)``.
+    """
+    return [
+        f"- {left} = {right} ({kind.replace('_', ' ')})"
+        for left, right, kind in joins_between(datasets)
+    ]
 
 
 def dated_question(
@@ -144,7 +173,9 @@ def dated_question(
     assumptions : list of str, optional
         How Triage read unclear words; the answer follows the same readings.
     joins : list of str, optional
-        The joins between the question's tables, from ``join_lines``.
+        The joins between the question's tables, from ``join_lines``. ``None``
+        for one table; an empty list for several tables with no join between
+        them, which are then never to be joined.
 
     Returns
     -------
@@ -162,6 +193,16 @@ def dated_question(
     if joins:
         lines.append("Join the tables only on these keys:")
         lines.extend(joins)
+        # Review finding: two tables joined to the same table repeat rows.
+        lines.append(
+            "A join to a table with several rows per key repeats rows: when two "
+            "tables join the same table, aggregate each on its own first."
+        )
+    elif joins is not None:
+        lines.append(
+            "These tables have no join between them: never join them, use one "
+            "query per table."
+        )
     if assumptions:
         lines.append("Read the question with these assumptions:")
         lines.extend(f"- {item}" for item in assumptions)
@@ -277,9 +318,8 @@ def make_engine(datasets: dict[str, EngineDataset], agent_factory=GuardedAgent):
         in_play = [datasets[table] for table in tables]
         # A fresh agent per question: no memory between questions or threads.
         agent = agent_factory(in_play)
-        response = agent.chat(
-            dated_question(question, assumptions, join_lines(in_play))
-        )
+        joins = join_lines(in_play) if len(in_play) > 1 else None
+        response = agent.chat(dated_question(question, assumptions, joins))
         result = raw_result(response)
         query = ";\n".join(agent.queries)
         # A number keeps the name of the one cell it came from, for example
