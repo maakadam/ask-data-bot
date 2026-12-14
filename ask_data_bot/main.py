@@ -1,8 +1,6 @@
-"""Entry point: starts the Slackbot in Socket Mode.
+"""Entry point: ``poetry run python -m ask_data_bot.main`` starts the bot.
 
-Run with ``poetry run python -m ask_data_bot.main``. Tokens, the channel
-allowlist, the OpenAI key and the read-only database role come from env vars
-(see .env.example).
+All settings come from env vars (see .env.example).
 """
 
 import logging
@@ -29,13 +27,7 @@ ENGINE_MODEL = "gpt-4.1-mini"
 
 
 def read_connection() -> dict:
-    """Read the read-only database role from env vars.
-
-    Returns
-    -------
-    dict
-        Host, port, user, password and database, as PandasAI wants them.
-    """
+    """Read the read-only database role from env vars, as PandasAI wants it."""
     return {
         "host": os.environ["DB_HOST"],
         "port": int(os.environ.get("DB_PORT", "5432")),

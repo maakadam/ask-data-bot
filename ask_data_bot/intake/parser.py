@@ -8,20 +8,9 @@ LEADING_MENTION_PATTERN = re.compile(r"^\s*<@[A-Z0-9]+(\|[^>]*)?>")
 
 
 def parse_event(event: dict) -> dict:
-    """Pull the question and where it was asked out of a Slack mention event.
+    """Return ``question``, ``channel_id`` and ``thread_ts`` from an ``app_mention``.
 
     Who asked is not kept: nothing in the bot needs it.
-
-    Parameters
-    ----------
-    event : dict
-        A Slack ``app_mention`` event.
-
-    Returns
-    -------
-    dict
-        ``question``, ``channel_id`` and ``thread_ts``. The thread is the
-        message's own thread, or the message itself if it starts one.
     """
     text = event.get("text", "")
     question = LEADING_MENTION_PATTERN.sub("", text).strip()
