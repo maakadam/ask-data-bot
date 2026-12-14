@@ -3,6 +3,7 @@
 Offline: no LLM or database calls. All data is made up.
 """
 
+import math
 from decimal import Decimal
 
 import pandas as pd
@@ -19,8 +20,6 @@ from pandasai.exceptions import CodeExecutionError
 
 from ask_data_bot.engine.guardrails import GuardrailError
 from ask_data_bot.engine.reasoner import (
-    MAX_RESULT_ROWS,
-    MAX_TEXT_LENGTH,
     GuardedAgent,
     dated_question,
     make_engine,
@@ -72,30 +71,40 @@ def test_raw_result_drops_row_numbers_after_a_sort():
     assert list(result.columns) == ["method", "revenue"]
 
 
-def test_raw_result_returns_none_when_there_is_no_answer():
-    long_table = pd.DataFrame({"n": range(MAX_RESULT_ROWS + 1)})
-    assert raw_result(DataFrameResponse(long_table)) is None
-    # Review F5: no rows (a period with no data).
-    empty_table = pd.DataFrame({"method": [], "revenue": []})
-    assert raw_result(DataFrameResponse(empty_table)) is None
-    # Only empty cells: a SUM over a period with no rows gives NULL.
-    null_table = pd.DataFrame({"revenue_usd": [None]})
-    assert raw_result(DataFrameResponse(null_table)) is None
-    # One row, one cell, but too long: glued rows, not an aggregate.
-    wide_table = pd.DataFrame({"rows": ["x" * (MAX_TEXT_LENGTH + 1)]})
-    assert raw_result(DataFrameResponse(wide_table)) is None
-    long_text = "\n".join(f"line {n}" for n in range(MAX_RESULT_ROWS + 1))
-    assert raw_result(StringResponse(long_text)) is None
-    assert raw_result(StringResponse("x" * (MAX_TEXT_LENGTH + 1))) is None
-    assert raw_result(NumberResponse(float("nan"))) is None
+def test_raw_result_returns_none_for_an_error_or_a_chart():
     assert raw_result(ErrorResponse()) is None
     assert raw_result(ChartResponse("exports/charts/chart.png", "")) is None
+
+
+def test_raw_result_has_no_length_cap():
+    # Output cuts a long table at 100 rows; the Engine passes it whole.
+    long_table = pd.DataFrame({"day": range(250), "signups": range(250)})
+    assert len(raw_result(DataFrameResponse(long_table))) == 250
+    wide_table = pd.DataFrame({"rows": ["x" * 5000]})
+    assert raw_result(DataFrameResponse(wide_table)).equals(wide_table)
+    long_text = "\n".join(f"line {n}" for n in range(200))
+    assert raw_result(StringResponse(long_text)) == long_text
+
+
+def test_raw_result_keeps_an_empty_period():
+    # Output replies "No data for that period." to these.
+    empty_table = pd.DataFrame({"method": [], "revenue": []})
+    assert raw_result(DataFrameResponse(empty_table)).empty
+    # Only empty cells: a SUM over a period with no rows gives NULL.
+    null_table = pd.DataFrame({"revenue_usd": [None]})
+    assert raw_result(DataFrameResponse(null_table)).equals(null_table)
+    assert math.isnan(raw_result(NumberResponse(float("nan"))))
 
 
 def test_dated_question_puts_the_date_first():
     text = dated_question("How much revenue last month?")
     assert "2026-09-24" in text and "August 2026" in text
     assert text.endswith("Question: How much revenue last month?")
+
+
+def test_dated_question_asks_for_no_chart():
+    text = dated_question("Revenue by month.")
+    assert "never a chart or plot" in text
 
 
 # --- GuardedAgent on a local dataframe (DuckDB, no LLM, no database) ---
@@ -325,6 +334,40 @@ def test_engine_returns_not_ok_when_no_query_ran():
 
     assert outcome["ok"] is False
     assert outcome["query"] == ""
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        NumberResponse(float("nan")),
+        DataFrameResponse(pd.DataFrame({"method": [], "revenue_usd": []})),
+        DataFrameResponse(pd.DataFrame({"revenue_usd": [None]})),
+    ],
+)
+def test_engine_answers_an_empty_period(response):
+    # ok, with the query: Output replies "No data for that period."
+    engine, _, _ = make_fake_engine(response)
+
+    outcome = engine("Total revenue in 2024.", ["public.payments"], [])
+
+    assert outcome["ok"] is True
+    assert outcome["query"] == "SELECT SUM(amount_usd) FROM payments"
+
+
+def test_engine_empty_period_still_needs_a_query():
+    engine, _, _ = make_fake_engine(NumberResponse(float("nan")), queries=())
+
+    outcome = engine("Total revenue in 2024.", ["public.payments"], [])
+
+    assert outcome["ok"] is False
+
+
+def test_engine_returns_not_ok_for_a_chart():
+    engine, _, _ = make_fake_engine(ChartResponse("exports/charts/c.png", ""))
+
+    outcome = engine("Revenue by month.", ["public.payments"], [])
+
+    assert outcome["ok"] is False
 
 
 @pytest.mark.parametrize("text", ["", "   \n"])

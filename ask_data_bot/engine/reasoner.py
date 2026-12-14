@@ -24,12 +24,6 @@ from ask_data_bot.engine.guardrails import check_sql
 from ask_data_bot.engine.semantic_layer import EngineDataset
 from ask_data_bot.graph import EngineResult
 
-# A result with more rows (or text lines) than this is a list, not an aggregate.
-MAX_RESULT_ROWS = 50
-
-# A text or table answer longer than this is not a short answer.
-MAX_TEXT_LENGTH = 3000
-
 
 def setup_pandasai(model: str) -> None:
     """Set PandasAI's global config: the LLM, no log file, two retries.
@@ -115,7 +109,9 @@ def dated_question(question: str, assumptions: list[str] | None = None) -> str:
         f"The analysis date is {ANALYSIS_DATE.isoformat()}, the last day with "
         "data. Read 'today', 'this month' and 'last month' relative to it, "
         "never CURRENT_DATE or now(). The last complete month is "
-        f"{last_complete_month()}."
+        f"{last_complete_month()}.",
+        # PandasAI 3.0's output_type takes one type only, so it is said here.
+        "Answer with a number, a text or a table, never a chart or plot.",
     ]
     if assumptions:
         lines.append("Read the question with these assumptions:")
@@ -137,20 +133,15 @@ def raw_result(response):
     Returns
     -------
     int, float, str, pandas.DataFrame or None
-        The number, text or table, or ``None`` when there is no answer to
-        post: an error, a chart, a number that isn't finite (NaN from an
-        empty period), an empty table, or a result too long to be an
-        aggregate.
+        The number, text or table, or ``None`` for an error or a chart. No
+        length cap (docs/MVP.md, Engine): Output cuts a long table. A NaN or
+        an empty table (a period with no data) is returned as it is, and
+        Output replies "No data for that period."
     """
     if isinstance(response, NumberResponse):
-        if not math.isfinite(float(response.value)):
-            return None
         return response.value
     if isinstance(response, StringResponse):
-        text = str(response.value)
-        if len(text) > MAX_TEXT_LENGTH or len(text.splitlines()) > MAX_RESULT_ROWS:
-            return None
-        return text
+        return str(response.value)
     if isinstance(response, DataFrameResponse):
         table = response.value
         if isinstance(table, pd.Series):
@@ -163,15 +154,8 @@ def raw_result(response):
         )
         if not row_numbers:
             table = table.reset_index()
-        # Only to check the length; Output makes the text that is posted.
-        text = table.to_string(index=False)
-        # An empty table is no answer (a period with no data), like a NaN; so
-        # is one whose cells are all empty (a SUM over no rows gives NULL).
-        if table.empty or table.isna().all(axis=None):
-            return None
-        if len(table) > MAX_RESULT_ROWS or len(text) > MAX_TEXT_LENGTH:
-            return None
         return table
+    # A chart (v1 replies are text only) or an error.
     return None
 
 
@@ -258,7 +242,9 @@ def make_engine(datasets: dict[str, EngineDataset], agent_factory=GuardedAgent):
         # generated code made it up).
         if not agent.queries:
             result = None
-        # A blank result is no answer: the reply would show nothing.
+        # A blank result is no answer: the reply would show nothing. A NaN
+        # ("nan") or an empty table (its header) isn't blank: it is an
+        # answer, and Output replies "No data for that period."
         if result is not None and not result_as_text(result).strip():
             result = None
         return {

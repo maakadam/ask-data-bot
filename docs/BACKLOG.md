@@ -24,25 +24,6 @@ as given, so 6 and 7 keep theirs. Item 8 (PandasAI in a Docker sandbox) left v1 
 docs/MVP.md: running without it is an accepted risk (MVP, Engine), and it is the later fix.
 Its number isn't reused.
 
-## 14. Simple Engine checks
-
-- **Branch:** `refactor/simple-engine-checks`
-- **Goal:** the SQL guardrail keeps only the brakes in docs/MVP.md, and the code check and
-  secret search go.
-- **Closes:** "The Engine has the strict guardrail, the code check, the secret search" (the
-  caps are in item 15).
-- **May touch:** `ask_data_bot/engine/` (`guardrails.py`, `code_check.py` removed,
-  `reasoner.py`, the schema files' rules), tests (`test_code_check.py` removed).
-- **Out of scope:** the row cap and empty results (item 15), new tables, the sandbox.
-- **Done when:**
-  - Every query must be one SELECT on the tables Triage named, aggregates only (`*` only in
-    `COUNT(*)`), IDs only counted in the output, no GROUP BY on a raw timestamp, no
-    `CURRENT_DATE` or `NOW()`. Everything else is allowed, WITH and window functions included.
-  - The rules added against an attacker in the item 4 reviews are gone.
-  - No code check on the generated Python and no secret search in the answer.
-  - The schema files have no "no joins, no WITH" left.
-  - Offline tests cover each rule, plus a WITH and a window-function query passing.
-
 ## 15. No refusing caps
 
 - **Branch:** `fix/engine-caps`
@@ -51,7 +32,9 @@ Its number isn't reused.
 - **May touch:** `ask_data_bot/engine/reasoner.py`, `ask_data_bot/output/`, tests.
 - **Out of scope:** charts, percentages.
 - **Done when:**
-  - A table over 100 rows is posted cut at 100, with "showing 100 of N rows"; no length cap.
+  - A table over 100 rows is posted cut at 100, with "showing 100 of N rows"; no length cap
+    that refuses. Widened in review: a result over 8,000 characters is cut too, with a note,
+    since a reply over Slack's message limit isn't posted at all.
   - An empty result or a NaN replies "No data for that period."
   - PandasAI is told to answer as a number, text or table, never a chart.
   - An answer still needs at least one checked query that ran.
@@ -364,3 +347,22 @@ Before the backlog: graph skeleton with real Intake and Output (PR #4).
   - Metrics returns the same lane result as the Engine, labelled ✅, with the stored query.
   - Offline tests with a fake database and a fake LLM cover each metric and the check.
   - You check by hand in the test channel that question 1 gets ✅ and $97,036.
+
+### 14. Simple Engine checks (PR #21)
+
+- **Branch:** `refactor/simple-engine-checks`
+- **Goal:** the SQL guardrail keeps only the brakes in docs/MVP.md, and the code check and
+  secret search go.
+- **Closes:** "The Engine has the strict guardrail, the code check, the secret search" (the
+  caps are in item 15).
+- **May touch:** `ask_data_bot/engine/` (`guardrails.py`, `code_check.py` removed,
+  `reasoner.py`, the schema files' rules), tests (`test_code_check.py` removed).
+- **Out of scope:** the row cap and empty results (item 15), new tables, the sandbox.
+- **Done when:**
+  - Every query must be one SELECT on the tables Triage named, aggregates only (`*` only in
+    `COUNT(*)`), IDs only counted in the output, no GROUP BY on a raw timestamp, no
+    `CURRENT_DATE` or `NOW()`. Everything else is allowed, WITH and window functions included.
+  - The rules added against an attacker in the item 4 reviews are gone.
+  - No code check on the generated Python and no secret search in the answer.
+  - The schema files have no "no joins, no WITH" left.
+  - Offline tests cover each rule, plus a WITH and a window-function query passing.
