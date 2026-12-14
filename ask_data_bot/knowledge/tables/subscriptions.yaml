@@ -1,11 +1,15 @@
 # The v1 table public.subscriptions, for Triage and the Engine (see README.md).
 # Written by hand from ai-analyst-start's knowledge/beam/subscriptions.yaml
 # (commit c2e71f5).
+# summary is for Triage: the table's description in index.yaml (commit
+# 2aee4fe), trimmed of anything this table can't answer alone.
 # Left out: monthly churn from missed renewals (it needs public.payments), the
 # tenure_band dimension (its period start is filled in per query), the join
 # and both golden queries (they need a generated month list or public.users).
 
 table: public.subscriptions
+summary: >-
+  One row per user's subscription (one per user, so plan switches are not visible). Use it for plans, active subscriptions, and annual churn and churn rate. Read churn from end_date, never from status.
 
 name: subscriptions
 
