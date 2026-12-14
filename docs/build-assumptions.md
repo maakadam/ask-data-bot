@@ -31,7 +31,7 @@ One line each: assumptions not covered by the prompt or docs. Decisions with the
 ## Table files
 - Written from ai-analyst-start at commit c2e71f5 (the index's commit, 2aee4fe, differs only by a note in trials.yaml, which is in the file).
 - Each `summary` is the table's `index.yaml` description, trimmed only of what one table can't give; the rest is word for word, users' "break any metric down by region" included.
-- Three description sentences became named measures (`churn_rate`, `active_subscriptions`, `trial_conversion_rate`), so Triage sees them; the names are ours. `active_subscriptions` counts `subscription_id` and compares with the day after, since `start_date` has a time of day.
+- Three description sentences became named measures (`churn_rate_pct`, `active_subscriptions`, `trial_conversion_rate_pct`), so Triage sees them; the names are ours. `active_subscriptions` counts `subscription_id` and compares with the day after, since `start_date` has a time of day.
 - Left out: subscriptions' `tenure_band` (its period start is filled in per query) and the note on 235 paid subscriptions with no payments (a count on payments alone never includes them).
 - Churn's denominator counts the paid plans the question asks about, not always monthly and annual, so an annual churn rate compares annual with annual (issue #33: an annual-only numerator over all paid plans gave ~1/10 of the rate). The LLM is trusted to read "the plans asked about".
 - Each join is written in the file of its `from` table, with the index's kind (`many_to_one`, `one_to_one`).
@@ -58,7 +58,7 @@ One line each: assumptions not covered by the prompt or docs. Decisions with the
 - "I read this as:" is followed by the rewrite on the same line; a blank line separates it from the result, as before "Based on:".
 - "Based on" lists the tables the lane returned, each in code format. The query message shows the SQL with PandasAI's table names (`payments`); several queries are joined with `;`. It is "*Query:*" on its own line, then a code block, logged as `kind=query`, and skipped when the query is empty.
 - The analysis date is in the footer of answers only, not of the couldn't-answer reply, which has no data to date.
-- Numbers: zero never shows as `-0`; rates show as PandasAI computed them (0.5332, not 53.32%).
+- Numbers: zero never shows as `-0`. A rate gets `%` only in a column whose name ends in `_pct`; the LLM is trusted to multiply by 100 and name it so. A rate without it shows as a fraction, and a bare number (worked out in Python) never gets `%`.
 - Table cells: booleans and text as they are, a date with no time without it (2026-08-01), a list as it is, an empty cell (NaN or None) blank, and every number with thousands separators, a year in a number column too (2,026).
 - A one-cell table shows as `name: value`, unless its column has no name (a pandas Series gives `0`); it counts as text for the cut.
 - A table whose cells are all empty (a SUM over a period with no rows gives NULL) is an empty period, like a NaN or no rows: "No data for that period.", also for a question with no period. A table with some empty cells is data.

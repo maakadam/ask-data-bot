@@ -229,7 +229,8 @@ Not needed for v1, and never holds up acceptance; added only if the user decides
   code block).
 - **Numbers:** thousands separators everywhere, table cells included; a single number keeps
   its label from the query (`revenue_usd: 97,036`); a small number isn't rounded to 0.
-  Percentages are out.
+  A rate is a percent: the Engine gives it ×100 in a column whose name ends in `_pct`, and
+  Output adds `%` there only (`churn_rate_pct: 0.835%`).
 - **Other replies:**
   - Refusal: "We don't have that data: {reason}", or without a reason "We don't have
     that data."
