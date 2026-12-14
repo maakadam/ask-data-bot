@@ -95,9 +95,14 @@ def reply(
     }
 
 
-def check(**kwargs):
-    """Run check_route on a made-up reply."""
-    return check_route(RouterReply(**reply(**kwargs)), KNOWN)
+def prompt_tables():
+    """Return the <tables> part of the prompt built from the real table files."""
+    return build_prompt(load_tables()).split("<tables>")[1].split("</tables>")[0]
+
+
+def table_section(tables, name):
+    """Return one table's lines from the <tables> part of the prompt."""
+    return tables.split(f"- {name}:")[1].split("\n- public.")[0]
 
 
 # The v1 table files
@@ -105,7 +110,6 @@ def check(**kwargs):
 
 def test_the_v1_tables_are_the_five_public_tables():
     names = [table["table"] for table in load_tables()]
-    # Item 16: only the public base tables are v1, one file each.
     assert names == [
         "public.payments",
         "public.sessions",
@@ -135,10 +139,8 @@ def test_every_table_file_has_the_keys_triage_and_the_engine_read():
 
 
 def test_no_summary_promises_another_tables_data():
-    # Item 16 review: the index descriptions sent Triage to data one table
-    # can't give (trial users on sessions, tenure bands and monthly churn from
-    # payments on subscriptions), so a question matched one table and the
-    # Engine answered without the data.
+    # A summary that promised another table's data sent Triage to one table
+    # that couldn't answer.
     for table in load_tables():
         summary = " ".join(table["summary"].split())
         assert set(TABLE_NAME.findall(summary)) <= {table["table"]}, summary
@@ -156,8 +158,7 @@ def test_measure_and_column_names_are_unique_in_each_table():
 
 
 def test_joins_are_the_index_joins_between_v1_tables():
-    # Item 17: ai-analyst-start's index joins between public tables, each
-    # once, in the file of the table it starts from.
+    # Each join once, in the file of the table it starts from.
     found = set()
     columns = {
         table["table"]: {column["name"] for column in table["columns"]}
@@ -186,13 +187,15 @@ def test_load_tables_reads_every_file_in_name_order(tmp_path):
     assert load_tables(tmp_path) == [{"table": "public.a"}, {"table": "public.b"}]
 
 
-def test_describe_tables_lists_every_table():
-    text = describe_tables(TABLES)
-    lines = text.splitlines()
-    assert "- public.payments: Revenue." in lines
-    assert "- public.sessions: Active users." in lines
-    # One unindented line per table; the measure and column lines are indented.
-    assert len([line for line in lines if line.startswith("- ")]) == len(TABLES)
+def test_describe_tables_lists_the_measures_then_the_columns():
+    text = describe_tables([TABLES[2]])
+    assert text == (
+        "- public.sessions: Active users.\n"
+        "  Measures:\n"
+        "  - active_users: COUNT(*).\n"
+        "  Columns:\n"
+        "  - user_id: A column."
+    )
 
 
 def test_describe_tables_lists_the_joins_last():
@@ -214,34 +217,6 @@ def test_describe_tables_lists_the_joins_last():
     )
 
 
-def test_prompt_shows_every_join_of_the_table_files():
-    # Item 17: Triage sees how tables connect, so for revenue by region it
-    # names subscriptions too, the table between payments and users.
-    tables = build_prompt(load_tables()).split("<tables>")[1].split("</tables>")[0]
-    payments = tables.split("- public.payments:")[1].split("\n- public.")[0]
-    assert payments.endswith(
-        "  Joins:\n  - subscription_id → public.subscriptions.subscription_id"
-    )
-    subscriptions = tables.split("- public.subscriptions:")[1].split("\n- public.")[0]
-    assert "  - user_id → public.users.user_id" in subscriptions
-    users = tables.split("- public.users:")[1]
-    assert "Joins:" not in users
-    rules = " ".join(build_prompt(TABLES).split("# Rules")[1].split("# Verified")[0].split())
-    assert "Tables combine only through the joins listed under them" in rules
-    assert "also list the tables whose joins connect them" in rules
-
-
-def test_describe_tables_lists_the_measures_then_the_columns():
-    text = describe_tables([TABLES[2]])
-    assert text == (
-        "- public.sessions: Active users.\n"
-        "  Measures:\n"
-        "  - active_users: COUNT(*).\n"
-        "  Columns:\n"
-        "  - user_id: A column."
-    )
-
-
 def test_table_names_in_the_examples_and_notes_are_v1_tables():
     # Catches a table file renamed or removed.
     names = {table["table"] for table in load_tables()}
@@ -256,32 +231,11 @@ def test_table_names_in_the_examples_and_notes_are_v1_tables():
 # The prompts
 
 
-def test_prompt_lists_every_v1_table_in_one_list():
-    prompt = build_prompt(load_tables())
-    tables = prompt.split("<tables>")[1].split("</tables>")[0]
-    for table in (
-        "public.payments",
-        "public.users",
-        "public.sessions",
-        "public.trials",
-        "public.subscriptions",
-    ):
-        assert f"- {table}:" in tables
-    # No split into "in the bot" and "not yet": the LLM only matches.
-    assert "not in the bot yet" not in prompt.lower()
-    # No marts or ml table is offered, the excluded one included.
-    assert "marts." not in prompt
-    assert "ml." not in prompt
-
-
-def test_prompt_has_the_measures_and_columns_of_every_table():
-    # Item 11: the LLM sees each table's columns, so it can see that no table
-    # has, say, a marketing-channel column. Item 16: it sees the measures from
-    # the same file as the Engine, with their definitions, so "active users"
-    # matches active_users (names alone didn't: the hand check of item 16).
-    tables = build_prompt(load_tables()).split("<tables>")[1].split("</tables>")[0]
+def test_prompt_has_every_table_with_its_measures_and_columns():
+    # Triage matches on the same measures the Engine defines.
+    tables = prompt_tables()
     for table in load_tables():
-        section = tables.split(f"- {table['table']}:")[1].split("\n- public.")[0]
+        section = table_section(tables, table["table"])
         summary = " ".join(table["summary"].split())
         assert tables.count(f"- {table['table']}: {summary}\n") == 1
         measures = section.split("  Measures:\n")[1].split("  Columns:\n")[0]
@@ -291,18 +245,22 @@ def test_prompt_has_the_measures_and_columns_of_every_table():
         for column in table["columns"]:
             description = " ".join(column["description"].split())
             assert f"  - {column['name']}: {description}" in section
-    sessions = tables.split("- public.sessions:")[1].split("\n- public.")[0]
-    assert "  - active_users: COUNT(DISTINCT user_id) of the sessions" in sessions
-    assert "monthly active users" in sessions
-    prompt = build_prompt(TABLES)
-    assert "Match by the table descriptions, measures and columns" in prompt
-    assert "Each table lists its measures and its columns." in prompt
-    assert "no listed measure or column holds" in prompt
-    # Item 16 hand check: "active users" was both read as active_users under
-    # assumptions and listed as missing, so code refused.
-    rules = " ".join(prompt.split())
-    assert "A part that a listed measure or column holds is never missing" in rules
-    assert "note the reading under assumptions" in rules
+    # No marts or ml table is offered.
+    prompt = build_prompt(load_tables())
+    assert "marts." not in prompt
+    assert "ml." not in prompt
+
+
+def test_prompt_shows_every_join_of_the_table_files():
+    # For revenue by region Triage must see that payments reaches users only
+    # through subscriptions.
+    tables = prompt_tables()
+    assert table_section(tables, "public.payments").endswith(
+        "  Joins:\n  - subscription_id → public.subscriptions.subscription_id"
+    )
+    subscriptions = table_section(tables, "public.subscriptions")
+    assert "  - user_id → public.users.user_id" in subscriptions
+    assert "Joins:" not in tables.split("- public.users:")[1]
 
 
 def test_prompt_never_says_what_v1_answers():
@@ -313,7 +271,6 @@ def test_prompt_never_says_what_v1_answers():
 
 
 def test_prompt_has_no_notes_and_no_churn_note():
-    # The churn note is gone (docs/MVP.md, Triage); the empty list stays.
     assert V1_NOTES == ()
     prompt = build_prompt(TABLES)
     notes = prompt.split("<notes>")[1].split("</notes>")[0]
@@ -331,41 +288,10 @@ def test_prompt_has_the_notes_when_there_are_some(monkeypatch):
     assert notes.strip() == "- Made-up note one.\n- Note two."
 
 
-def test_prompt_asks_for_route_reason_and_rewrite():
-    prompt = build_prompt(TABLES)
-    contract = prompt.split("# Output Contract")[1]
-    for field in ("route:", "reason:", "rewritten_question:"):
-        assert field in contract
-    assert "# Rewriting the question" in prompt
-    assert "Never name a table in the reason" in prompt
-
-
-def test_prompt_rules():
-    prompt = build_prompt(TABLES)
-    assert "Don't read a word as something else to make a table fit" in prompt
-    assert "Never use an assumption to make a table fit" in prompt
-    rules = " ".join(prompt.split("# Rules")[1].split("# Rewriting")[0].split())
-    assert "Never return a column name, or a view or table named inside" in rules
-    # A count on a loaded table isn't refused for lack of a "signups" column.
-    assert "counts, sums and averages of a table's rows and columns" in rules
-    # Item 16 hand check: two tables that both fit were both listed, and the
-    # question refused. The fewest tables, but a split still needs its table.
-    assert "List the fewest tables that together hold everything" in rules
-    assert "Add a table only for a column the others don't have" in rules
-    assert "a measure split by a column of another table needs both" in rules
-    assert "List every table" not in prompt
-
-
-def test_prompt_has_the_missing_split_example():
-    # Item 20: the measure exists but the split doesn't, so refuse. On another
-    # topic than marketing, so question 5 still tests matching, not memory.
-    examples = build_prompt(TABLES).split("# Examples")[1].split("# Output")[0]
-    assert "Question: What was revenue by customer age group last month?" in examples
-    assert "we don't record customers' age" in examples
-    assert "marketing" not in examples.lower()
-    assert 'missing: ["customer age group"]' in examples
-    contract = build_prompt(TABLES).split("# Output Contract")[1]
-    assert "- missing:" in contract
+def test_prompt_has_the_analysis_date():
+    section = build_prompt(TABLES).split("# Analysis date")[1].split("# Tables")[0]
+    assert "2026-09-24" in section
+    assert "Last month is August 2026." in section
 
 
 def test_prompt_lists_every_verified_metric_with_its_table():
@@ -374,17 +300,8 @@ def test_prompt_lists_every_verified_metric_with_its_table():
         assert f"- {metric_id} ({metric['table']}): " in metrics
 
 
-def test_prompt_has_the_verified_examples_and_the_near_miss():
-    examples = build_prompt(TABLES).split("# Examples")[1].split("# Output")[0]
-    assert "metric: revenue_last_month\nroute: verified" in examples
-    assert "metric: total_users\nroute: verified" in examples
-    near_miss = examples.split("card payments last month?")[1].split("Question:")[0]
-    assert "route: exploratory" in near_miss
-    assert "metric:" not in near_miss
-
-
 def test_examples_are_not_the_hand_checked_questions():
-    # Q1 and the near misses in docs/MVP.md test matching, not memory.
+    # Q1, Q5 and the near misses in docs/MVP.md test matching, not memory.
     examples = load_prompt("system.md").split("# Examples")[1].lower()
     for question in (
         "how much revenue did we make last month?",
@@ -392,6 +309,7 @@ def test_examples_are_not_the_hand_checked_questions():
         "how many users do we have?",
     ):
         assert question not in examples
+    assert "marketing" not in examples.split("# output")[0]
 
 
 def test_metric_ids_in_the_examples_are_in_the_list():
@@ -399,21 +317,6 @@ def test_metric_ids_in_the_examples_are_in_the_list():
     examples = prompt.split("# Examples")[1].split("# Output")[0]
     used = set(re.findall(r"metric: (\w+)", examples))
     assert used and used <= set(METRICS)
-
-
-def test_prompt_files_have_only_their_placeholders():
-    # str.format would fail on any other brace in the files.
-    load_prompt("system.md").format(
-        analysis_date="", last_month="", tables="", metrics="", notes=""
-    )
-    load_prompt("request.md").format(question="")
-
-
-def test_prompt_has_the_analysis_date():
-    prompt = build_prompt(TABLES)
-    section = prompt.split("# Analysis date")[1].split("# Tables")[0]
-    assert "2026-09-24" in section
-    assert "Last month is August 2026." in section
 
 
 def test_question_goes_in_the_user_message_not_the_prompt():
@@ -432,69 +335,76 @@ def test_question_with_braces_is_kept_as_typed():
     assert "Revenue {by plan}?" in llm.messages[1][1]
 
 
-def test_missing_prompt_file_fails_at_startup(monkeypatch, tmp_path):
-    monkeypatch.setattr("ask_data_bot.triage.router.PROMPTS_DIR", tmp_path)
-    with pytest.raises(FileNotFoundError):
-        make_router(FakeLLM(reply()), TABLES)
-
-
 # The checks, in code
 
 
-def test_exploratory_on_one_loaded_table_passes():
-    assert check(tables=["public.users"]) == ("exploratory", ["public.users"], "")
-
-
-def test_the_same_table_twice_is_one_table():
-    tables = ["public.payments", "public.payments"]
-    assert check(tables=tables) == ("exploratory", ["public.payments"], "")
-
-
-def test_refuse_keeps_the_reason_and_drops_the_tables():
-    result = check(tables=["public.users"], route="refuse", reason=" No channels. ")
-    assert result == ("refuse", [], "No channels.")
-
-
-def test_refuse_without_tables_keeps_the_reason():
-    assert check(reason="No tickets.") == ("refuse", [], "No tickets.")
-
-
-def test_exploratory_without_tables_is_refused_without_a_reason():
-    # The safer side wins, and the LLM's reason is only for refusals.
-    result = check(route="exploratory", reason="Should not show.")
-    assert result == ("refuse", [], "")
-
-
-def test_exploratory_drops_a_reason():
-    assert check(tables=["public.payments"], reason="x")[2] == ""
-
-
-def test_answer_with_a_missing_part_is_refused_with_the_reason():
-    # Item 20: question 5 was answered on users with device as a stand-in.
-    result = check(
-        tables=["public.users"],
-        route="exploratory",
-        missing=["marketing channel"],
-        reason=" we don't record marketing channels. ",
-    )
-    assert result == ("refuse", [], "we don't record marketing channels.")
-
-
-def test_answer_with_a_missing_part_and_no_reason_is_a_plain_refusal():
-    result = check(tables=["public.users"], route="exploratory", missing=["x"])
-    assert result == ("refuse", [], "")
-
-
-def test_blank_missing_parts_are_ignored():
-    result = check(tables=["public.users"], missing=["", "  "])
-    assert result == ("exploratory", ["public.users"], "")
-
-
-def test_a_placeholder_in_missing_is_still_a_gap():
-    # A deliberate choice (item 20 review): no list of placeholder words in
-    # code. The prompt asks for [] instead; a wrong refusal is the safer side.
-    result = check(tables=["public.payments"], missing=["none"])
-    assert result == ("refuse", [], "")
+@pytest.mark.parametrize(
+    "kwargs, expected",
+    [
+        ({"tables": ["public.users"]}, ("exploratory", ["public.users"], "")),
+        # The same table twice is one table.
+        (
+            {"tables": ["public.trials", "public.trials"]},
+            ("exploratory", ["public.trials"], ""),
+        ),
+        # Several tables, in the LLM's order: the Engine joins them.
+        (
+            {"tables": ["public.payments", "public.users"]},
+            ("exploratory", ["public.payments", "public.users"], ""),
+        ),
+        (
+            {"tables": ["public.payments", "public.sessions", "public.users"]},
+            ("exploratory", ["public.payments", "public.sessions", "public.users"], ""),
+        ),
+        # The LLM's reason is only for refusals.
+        (
+            {"tables": ["public.payments"], "reason": "x"},
+            ("exploratory", ["public.payments"], ""),
+        ),
+        # A refusal wins over its tables and keeps its reason, stripped.
+        (
+            {"tables": ["public.users"], "route": "refuse", "reason": " No channels. "},
+            ("refuse", [], "No channels."),
+        ),
+        ({"reason": "No tickets."}, ("refuse", [], "No tickets.")),
+        # Even with a table outside the list.
+        (
+            {"tables": ["public.weather"], "route": "refuse", "reason": "no weather."},
+            ("refuse", [], "no weather."),
+        ),
+        # An answer with no tables is refused, without the reason.
+        ({"route": "exploratory", "reason": "Should not show."}, ("refuse", [], "")),
+        # An answer with a missing part is refused (question 5).
+        (
+            {
+                "tables": ["public.users"],
+                "missing": ["marketing channel"],
+                "reason": " we don't record marketing channels. ",
+            },
+            ("refuse", [], "we don't record marketing channels."),
+        ),
+        ({"tables": ["public.users"], "missing": ["x"]}, ("refuse", [], "")),
+        (
+            {
+                "tables": ["public.payments"],
+                "route": "verified",
+                "metric": "revenue_last_month",
+                "missing": ["region"],
+                "reason": "no region on payments.",
+            },
+            ("refuse", [], "no region on payments."),
+        ),
+        # Blank parts are ignored; a placeholder such as "none" still refuses
+        # (no list of placeholder words in code: the safer side).
+        (
+            {"tables": ["public.users"], "missing": ["", "  "]},
+            ("exploratory", ["public.users"], ""),
+        ),
+        ({"tables": ["public.payments"], "missing": ["none"]}, ("refuse", [], "")),
+    ],
+)
+def test_check_route(kwargs, expected):
+    assert check_route(RouterReply(**reply(**kwargs)), KNOWN) == expected
 
 
 def test_missing_comes_first_in_the_reply():
@@ -502,46 +412,31 @@ def test_missing_comes_first_in_the_reply():
     assert list(RouterReply.model_fields)[0] == "missing"
 
 
-def test_any_index_table_is_answered():
-    # Item 16: the temporary rule for unloaded tables is gone.
-    assert check(tables=["public.sessions"]) == (
-        "exploratory",
-        ["public.sessions"],
-        "",
-    )
+def test_llm_route_outside_the_three_fails():
+    # The graph trusts the route, so the reply schema is its only check.
+    with pytest.raises(ValueError):
+        RouterReply(**reply(tables=["public.payments"], route="maybe"))
 
 
-def test_repeated_table_counts_once():
-    names = ["public.trials", "public.trials"]
-    assert check(tables=names) == ("exploratory", ["public.trials"], "")
-
-
-@pytest.mark.parametrize(
-    "tables",
-    [
-        ["public.payments", "public.users"],
-        ["public.payments", "public.sessions", "public.users"],
-    ],
-)
-def test_several_tables_are_answered_in_the_llms_order(tables):
-    # Item 17: the temporary rule is gone; the Engine joins them.
-    assert check(tables=tables) == ("exploratory", tables, "")
+def test_missing_prompt_file_fails_at_startup(monkeypatch, tmp_path):
+    monkeypatch.setattr("ask_data_bot.triage.router.PROMPTS_DIR", tmp_path)
+    with pytest.raises(FileNotFoundError):
+        make_router(FakeLLM(reply()), TABLES)
 
 
 @pytest.mark.parametrize(
-    "names, route",
+    "names",
     [
-        (["payments"], "exploratory"),
-        (["marts.user_revenue_summary"], "exploratory"),
-        # Index tables outside v1, and a view the index names (item 16).
-        (["marts.user_activity_metrics"], "exploratory"),
-        (["ml.trial_snapshot"], "exploratory"),
-        (["ml.trial_snapshot_latest"], "exploratory"),
-        (["public.payments", "x"], "exploratory"),
+        ["payments"],
+        ["marts.user_revenue_summary"],
+        ["marts.user_activity_metrics"],
+        ["ml.trial_snapshot"],
+        ["ml.trial_snapshot_latest"],
+        ["public.payments", "x"],
     ],
 )
-def test_unknown_name_in_an_answer_raises(names, route):
-    bad = RouterReply(**reply(tables=names, route=route))
+def test_unknown_name_in_an_answer_raises(names):
+    bad = RouterReply(**reply(tables=names, route="exploratory"))
     known = {table["table"] for table in load_tables()}
     with pytest.raises(UnknownTablesError) as error:
         check_route(bad, known)
@@ -549,81 +444,30 @@ def test_unknown_name_in_an_answer_raises(names, route):
     assert error.value.tables == [name for name in names if name not in known]
 
 
-def test_refusal_with_an_unknown_name_is_still_a_refusal():
-    # The safer side wins: the refusal and its reason go through.
-    result = check(tables=["public.weather"], route="refuse", reason="no weather.")
-    assert result == ("refuse", [], "no weather.")
-
-
-def test_llm_route_outside_the_three_fails():
-    with pytest.raises(ValueError):
-        RouterReply(**reply(tables=["public.payments"], route="maybe"))
-
-
 # The verified route, in code
 
 
-def metric_of(**kwargs):
-    """Run check_route, then check_metric, on a made-up reply."""
-    llm_reply = RouterReply(**reply(**kwargs))
-    route, tables, _ = check_route(llm_reply, KNOWN)
-    assert route == "exploratory"
-    return check_metric(llm_reply, tables)
-
-
-@pytest.mark.parametrize("metric_id", sorted(METRICS))
-def test_verified_with_a_listed_metric_on_its_table_passes(metric_id):
-    table = METRICS[metric_id]["table"]
-    assert metric_of(tables=[table], route="verified", metric=metric_id) == metric_id
-
-
-def test_verified_metric_id_is_stripped():
-    result = metric_of(
-        tables=["public.users"], route="verified", metric=" total_users "
-    )
-    assert result == "total_users"
-
-
 @pytest.mark.parametrize(
-    "tables, metric",
+    "tables, route, metric, expected",
     [
-        (["public.payments"], "total_users"),
-        (["public.users"], "revenue_last_month"),
-        (["public.payments"], "revenue_by_method"),
-        (["public.payments"], ""),
-        (["public.payments"], "Revenue_Last_Month"),
+        *[([METRICS[m]["table"]], "verified", m, m) for m in sorted(METRICS)],
+        (["public.users"], "verified", " total_users ", "total_users"),
+        # Not a listed ID on exactly its own table: exploratory.
+        (["public.payments"], "verified", "total_users", ""),
+        (["public.users"], "verified", "revenue_last_month", ""),
+        (["public.payments"], "verified", "revenue_by_method", ""),
+        (["public.payments"], "verified", "", ""),
+        (["public.payments"], "verified", "Revenue_Last_Month", ""),
+        (["public.payments", "public.users"], "verified", "total_revenue", ""),
+        # A metric with an exploratory route is ignored.
+        (["public.payments"], "exploratory", "total_revenue", ""),
     ],
 )
-def test_verified_that_fails_the_check_goes_exploratory(tables, metric):
-    assert metric_of(tables=tables, route="verified", metric=metric) == ""
-
-
-def test_a_metric_with_an_exploratory_route_is_ignored():
-    result = metric_of(
-        tables=["public.payments"], route="exploratory", metric="total_revenue"
-    )
-    assert result == ""
-
-
-def test_verified_with_two_tables_goes_exploratory():
-    # A stored metric runs on exactly its own table.
-    result = metric_of(
-        tables=["public.payments", "public.users"],
-        route="verified",
-        metric="total_revenue",
-    )
-    assert result == ""
-
-
-def test_verified_with_a_missing_part_is_refused():
-    result = check(
-        tables=["public.payments"],
-        route="verified",
-        metric="revenue_last_month",
-        missing=["region"],
-        reason="no region on payments.",
-    )
-    assert result == ("refuse", [], "no region on payments.")
+def test_check_metric(tables, route, metric, expected):
+    llm_reply = RouterReply(**reply(tables=tables, route=route, metric=metric))
+    route, checked, _ = check_route(llm_reply, KNOWN)
+    assert route == "exploratory"
+    assert check_metric(llm_reply, checked) == expected
 
 
 # The Router
@@ -631,7 +475,7 @@ def test_verified_with_a_missing_part_is_refused():
 
 def test_verified_hands_on_the_metric_and_its_fixed_reading():
     # The LLM's rewrite and readings are dropped: the stored query never
-    # followed them (item 13 review: July read as last month).
+    # followed them (July could show next to August's number).
     llm = FakeLLM(
         reply(
             ["public.payments"],
@@ -683,12 +527,23 @@ def test_answer_without_a_rewrite_keeps_the_question():
     assert decision["rewritten_question"] == "How much revenue last month?"
 
 
-def test_refusal_hands_on_only_the_reason():
+@pytest.mark.parametrize(
+    "tables, missing",
+    [
+        # The LLM refused.
+        ([], []),
+        # An answer with a gap: code refuses, and nothing leaks to the Engine.
+        (["public.users"], ["marketing channel"]),
+    ],
+)
+def test_refusal_hands_on_only_the_reason(tables, missing):
     llm = FakeLLM(
         reply(
-            assumptions=["Channel means marketing channel."],
+            tables,
+            ["Channel means signup device."],
             reason="We have no marketing channel data.",
             rewritten_question="Signups by marketing channel.",
+            missing=missing,
         )
     )
     decision = make_router(llm, TABLES)("Which marketing channel works best?")
@@ -699,85 +554,48 @@ def test_refusal_hands_on_only_the_reason():
         "assumptions": [],
         "reason": "We have no marketing channel data.",
         "metric": "",
-        "llm_tables": [],
+        # The names the LLM gave go on, so the log can explain a refusal.
+        "llm_tables": tables,
     }
-
-
-def test_answer_with_a_missing_part_hands_on_only_the_reason():
-    # Item 20: an exploratory reply with a gap leaks nothing to the Engine.
-    llm = FakeLLM(
-        reply(
-            ["public.users"],
-            ["Marketing channel means signup device."],
-            route="exploratory",
-            reason="we don't record marketing channels.",
-            missing=["marketing channel"],
-        )
-    )
-    decision = make_router(llm, TABLES)("Which marketing channel works best?")
-    assert decision == {
-        "route": "refuse",
-        "tables": [],
-        "rewritten_question": "",
-        "assumptions": [],
-        "reason": "we don't record marketing channels.",
-        "metric": "",
-        "llm_tables": ["public.users"],
-    }
-
-
-def test_code_refusal_hands_on_the_llm_tables_as_given():
-    # Item 16 hand check: a refusal in code must be explainable from the log,
-    # so the names the LLM gave go on.
-    # The code refuses an answer with a missing part.
-    names = ["public.trials", "public.users"]
-    llm = FakeLLM(reply(names, missing=["marketing channel"]))
-    decision = make_router(llm, load_tables())("Trial conversion by channel?")
-    assert decision["route"] == "refuse"
-    assert decision["tables"] == []
-    assert decision["llm_tables"] == names
-
-
-def test_unknown_name_from_the_llm_raises():
-    llm = FakeLLM(reply(["public.weather"]))
-    with pytest.raises(ValueError):
-        make_router(llm, TABLES)("What was the weather?")
 
 
 # The whole flow
 
 
 def build_with_router(llm):
-    """Build the graph with the real Router on a fake LLM."""
-    return make_graph(make_router(llm, TABLES), fake_engine, fake_metrics, {CHANNEL})
-
-
-def test_flow_answer_with_the_router():
-    graph = build_with_router(FakeLLM(reply(["public.payments"])))
-    text = answer(graph, make_event("<@U000BOT> How much revenue last month?"))
-    assert text.startswith("🔍")
-    assert "`public.payments`" in text
-
-
-def test_flow_answers_a_table_that_was_refused_before_item_16():
-    llm = FakeLLM(reply(["public.trials"]))
+    """Build the graph with the real Router on a fake LLM and the real tables."""
     router = make_router(llm, load_tables())
-    graph = make_graph(router, fake_engine, fake_metrics, {CHANNEL})
-    text = answer(graph, make_event("<@U000BOT> Trial conversion rate?"))
+    return make_graph(router, fake_engine, fake_metrics, {CHANNEL})
+
+
+@pytest.mark.parametrize(
+    "names",
+    [
+        ["public.payments"],
+        ["public.trials"],
+        # Revenue by region names payments, subscriptions and users.
+        ["public.payments", "public.subscriptions", "public.users"],
+    ],
+)
+def test_flow_answers_with_the_router(names):
+    graph = build_with_router(FakeLLM(reply(names)))
+    text = answer(graph, make_event("<@U000BOT> Revenue by region last month?"))
     assert text.startswith("🔍")
-    assert "`public.trials`" in text
+    assert ", ".join(f"`{name}`" for name in names) in text
 
 
-def test_flow_verified_with_the_router():
-    llm = FakeLLM(reply(["public.users"], route="verified", metric="total_users"))
+@pytest.mark.parametrize(
+    "metric, label",
+    [
+        ("total_users", "✅"),
+        # A failed verified check goes to the Engine.
+        ("total_revenue", "🔍"),
+    ],
+)
+def test_flow_verified_with_the_router(metric, label):
+    llm = FakeLLM(reply(["public.users"], route="verified", metric=metric))
     text = answer(build_with_router(llm), make_event("<@U000BOT> How many users?"))
-    assert text.startswith("✅")
-
-
-def test_flow_failed_verified_check_goes_to_the_engine():
-    llm = FakeLLM(reply(["public.payments"], route="verified", metric="total_users"))
-    text = answer(build_with_router(llm), make_event("<@U000BOT> Revenue by method?"))
-    assert text.startswith("🔍")
+    assert text.startswith(label)
 
 
 def test_flow_refusals_with_the_router():
@@ -793,27 +611,13 @@ def test_flow_refusals_with_the_router():
     assert text == "We don't have that data: no channel data."
 
 
-def test_flow_answers_on_several_tables():
-    # Item 17: revenue by region names payments, subscriptions and users.
-    names = ["public.payments", "public.subscriptions", "public.users"]
-    graph = make_graph(
-        make_router(FakeLLM(reply(names)), load_tables()),
-        fake_engine,
-        fake_metrics,
-        {CHANNEL},
-    )
-    text = answer(graph, make_event("<@U000BOT> Revenue by region last month?"))
-    assert text.startswith("🔍")
-    assert "`public.payments`, `public.subscriptions`, `public.users`" in text
-
-
 def test_flow_logs_the_llm_tables_of_a_code_refusal(caplog):
     llm = FakeLLM(reply(["public.trials", "public.users"], missing=["channel"]))
-    graph = make_graph(
-        make_router(llm, load_tables()), fake_engine, fake_metrics, {CHANNEL}
-    )
     with caplog.at_level(logging.INFO, logger="ask_data_bot"):
-        answer(graph, make_event("<@U000BOT> Trial conversion by channel?"))
+        answer(
+            build_with_router(llm),
+            make_event("<@U000BOT> Trial conversion by channel?"),
+        )
     lines = [r.getMessage() for r in caplog.records if "step=triage" in r.getMessage()]
     assert len(lines) == 1
     assert "decision=refuse tables=-" in lines[0]

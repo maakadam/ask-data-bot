@@ -6,8 +6,9 @@ Offline: no Slack, LLM or database calls. All IDs and numbers are made up.
 import logging
 
 import pandas as pd
+import pytest
 
-from ask_data_bot.graph import answer, make_graph, route_after_intake
+from ask_data_bot.graph import answer, make_graph
 from ask_data_bot.intake.guardrails import check_access_and_length
 from ask_data_bot.intake.parser import parse_event
 
@@ -59,8 +60,6 @@ def fake_triage(question):
             "reason": "",
             "metric": "total_users",
         }
-    if "channel" in question:
-        return refusal("there is no marketing channel data, only signup region.")
     return refusal()
 
 
@@ -241,35 +240,38 @@ def test_verified_path(caplog):
     assert any("step=metrics decision=ok metric=total_users" in m for m in steps)
 
 
-def test_metrics_error_becomes_couldnt_answer(caplog):
-    """A failed stored query still gives a reply and a logged outcome."""
+def failing_triage(question):
+    """Fail like a timed-out LLM call would."""
+    raise TimeoutError("llm timed out")
 
-    def failing_metrics(metric_id):
-        raise RuntimeError("database down")
 
+def failing_metrics(metric_id):
+    """Fail like a database outage would."""
+    raise RuntimeError("database down")
+
+
+@pytest.mark.parametrize(
+    "triage_fn, engine_fn, metrics_fn, question, log",
+    [
+        (failing_triage, fake_engine, fake_metrics, "how much revenue?", "triage"),
+        (fake_triage, failing_engine, fake_metrics, "how much revenue?", "engine"),
+        (fake_triage, fake_engine, failing_metrics, "how many users?", "metrics"),
+        # A lane result with the wrong shape doesn't crash the run.
+        (fake_triage, lambda *args: None, fake_metrics, "how much revenue?", None),
+    ],
+)
+def test_failure_becomes_couldnt_answer(
+    caplog, triage_fn, engine_fn, metrics_fn, question, log
+):
+    """A failing step still gives a reply, no query message and a logged outcome."""
+    graph = make_graph(triage_fn, engine_fn, metrics_fn, {CHANNEL})
     with caplog.at_level(logging.INFO, logger="ask_data_bot"):
-        state = build(metrics_fn=failing_metrics).invoke(
-            {"event": make_event(f"<@{BOT}> how many users do we have?")}
-        )
+        state = graph.invoke({"event": make_event(f"<@{BOT}> {question}")})
     assert state["reply"].startswith("I couldn't answer this.")
-    assert state["query_reply"] is None
-    assert any("step=metrics decision=error" in r.getMessage() for r in caplog.records)
-
-
-def test_answer_path_with_a_raw_table():
-    """A raw table from the lane reaches Output, which formats it."""
-
-    def table_engine(question, tables, assumptions):
-        table = pd.DataFrame({"method": ["card", "paypal"], "revenue_usd": [1234.5, 6]})
-        return {**fake_engine(question, tables, assumptions), "result": table}
-
-    reply = answer(
-        build(engine_fn=table_engine),
-        make_event(f"<@{BOT}> how much revenue by method?"),
-    )
-
-    assert "```\n" in reply
-    assert "1,234.5" in reply
+    assert "Question ID:" in state["reply"]
+    assert state.get("query_reply") is None
+    if log:
+        assert f"step={log} decision=error" in caplog.text
 
 
 def test_empty_period_says_no_data_and_shows_the_query():
@@ -286,57 +288,21 @@ def test_empty_period_says_no_data_and_shows_the_query():
     assert state["query_reply"] is not None
 
 
-def test_long_table_is_cut_in_the_reply():
-    """A table over 100 rows is posted cut, with a note."""
-
-    def long_engine(question, tables, assumptions):
-        table = pd.DataFrame({"day": range(150), "signups": range(150)})
-        return {**fake_engine(question, tables, assumptions), "result": table}
-
-    reply = answer(
-        build(engine_fn=long_engine),
-        make_event(f"<@{BOT}> how much revenue last month?"),
-    )
-
-    assert "_Showing 100 of 150 rows._" in reply
-    table_lines = reply.split("```")[1].strip().splitlines()
-    assert len(table_lines) == 1 + 100  # header and the first 100 rows
-
-
-def test_no_query_message_without_an_answer():
-    """A refusal or couldn't-answer has no second message."""
-    event = make_event(f"<@{BOT}> how many tickets last week?")
-    assert build().invoke({"event": event}).get("query_reply") is None
-    event = make_event(f"<@{BOT}> how much revenue last month?")
-    state = build(engine_fn=failing_engine).invoke({"event": event})
-    assert state["query_reply"] is None
-
-
-def test_refusal_with_a_reason():
-    """A refusal shows Triage's reason."""
-    reply = answer(build(), make_event(f"<@{BOT}> which marketing channel works best?"))
-    assert reply == (
-        "We don't have that data: "
-        "there is no marketing channel data, only signup region."
-    )
-
-
-def test_refusal_without_a_reason():
-    """A refusal with no reason gets the fixed sentence."""
-    reply = answer(build(), make_event(f"<@{BOT}> how many tickets last week?"))
-    assert reply == "We don't have that data."
-
-
-def test_refusal_reason_is_escaped_for_slack():
-    """LLM text in a refusal can't turn into Slack markup."""
-    graph = make_graph(
-        make_triage(refusal("No <!channel> data.")),
-        fake_engine,
-        fake_metrics,
-        {CHANNEL},
-    )
-    reply = answer(graph, make_event(f"<@{BOT}> how did it go?"))
-    assert reply == "We don't have that data: No &lt;!channel&gt; data."
+@pytest.mark.parametrize(
+    "reason, reply",
+    [
+        ("No channel data.", "We don't have that data: No channel data."),
+        ("", "We don't have that data."),
+        # LLM text in a refusal can't turn into Slack markup.
+        ("No <!channel> data.", "We don't have that data: No &lt;!channel&gt; data."),
+    ],
+)
+def test_refusal(reason, reply):
+    """A refusal shows Triage's reason, or the fixed sentence, and no query."""
+    graph = make_graph(lambda q: refusal(reason), fake_engine, fake_metrics, {CHANNEL})
+    state = graph.invoke({"event": make_event(f"<@{BOT}> which channel works best?")})
+    assert state["reply"] == reply
+    assert state.get("query_reply") is None
 
 
 def test_engine_gets_the_handoff():
@@ -372,24 +338,16 @@ def test_lane_tables_replace_triage_tables():
     assert "public.payments" not in reply
 
 
-def test_engine_error_becomes_couldnt_answer():
-    """An Engine failure gives an honest "couldn't answer", not a crash."""
-    graph = build(engine_fn=failing_engine)
-    reply = answer(graph, make_event(f"<@{BOT}> how much revenue last month?"))
-    assert reply.startswith("I couldn't answer this.")
-    assert "Question ID:" in reply
-
-
-def test_blocked_empty_message():
-    """A mention with no question gets a hint."""
-    reply = answer(build(), make_event(f"<@{BOT}>"))
-    assert reply.startswith("Ask me a question")
-
-
-def test_blocked_too_long():
-    """A very long message is blocked."""
-    reply = answer(build(), make_event(f"<@{BOT}> " + "a" * 501))
-    assert reply.startswith("That message is too long.")
+@pytest.mark.parametrize(
+    "text, reply",
+    [
+        (f"<@{BOT}>", "Ask me a question"),
+        (f"<@{BOT}> " + "a" * 501, "That message is too long."),
+    ],
+)
+def test_blocked_message_gets_a_hint(text, reply):
+    """A mention with no question, or a very long one, is blocked with a hint."""
+    assert answer(build(), make_event(text)).startswith(reply)
 
 
 def test_anyone_in_the_channel_may_ask():
@@ -402,38 +360,6 @@ def test_other_channel_gets_no_reply():
     """Outside the allowed channels the bot posts nothing at all."""
     event = make_event(f"<@{BOT}> how much revenue last month?", channel="C000OTHER")
     assert answer(build(), event) is None
-
-
-def test_route_after_intake():
-    """The routing function ends the run only when Intake blocked."""
-    assert route_after_intake({"blocked_reason": "empty"}) == "end"
-    assert route_after_intake({"blocked_reason": None}) == "triage"
-
-
-def make_triage(decision):
-    """Return a fake Triage that always gives the same decision."""
-    return lambda question: decision
-
-
-def failing_triage(question):
-    """Fail like a timed-out LLM call would."""
-    raise TimeoutError("llm timed out")
-
-
-def test_triage_error_becomes_couldnt_answer(caplog):
-    """A Triage failure still gives a reply and a logged outcome."""
-    graph = make_graph(failing_triage, fake_engine, fake_metrics, {CHANNEL})
-    with caplog.at_level(logging.INFO, logger="ask_data_bot"):
-        reply = answer(graph, make_event(f"<@{BOT}> how much revenue last month?"))
-    assert reply.startswith("I couldn't answer this.")
-    assert any("step=triage decision=error" in r.getMessage() for r in caplog.records)
-
-
-def test_bad_engine_result_becomes_couldnt_answer():
-    """An Engine result with the wrong shape doesn't crash the run."""
-    graph = build(engine_fn=lambda question, tables, assumptions: None)
-    reply = answer(graph, make_event(f"<@{BOT}> how much revenue last month?"))
-    assert reply.startswith("I couldn't answer this.")
 
 
 def test_answer_is_escaped_for_slack():

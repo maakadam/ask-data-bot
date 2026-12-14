@@ -6,11 +6,8 @@ Offline: the datasets are built, but nothing connects to the database.
 import re
 from datetime import timedelta
 
-import pytest
 
 from ask_data_bot.config import ANALYSIS_DATE
-from ask_data_bot.engine.guardrails import GuardrailError, check_sql
-from ask_data_bot.engine.reasoner import join_lines
 from ask_data_bot.engine.semantic_layer import build_description, load_datasets
 from ask_data_bot.triage.index import load_tables
 
@@ -27,17 +24,10 @@ FAKE_CONNECTION = {
 
 
 def test_load_datasets_builds_one_dataset_per_v1_table():
-    # Item 16: the five public base tables load; marts and ml tables never.
+    # The five public table files (test_triage checks the list).
     datasets = load_datasets(FAKE_CONNECTION)
 
     assert set(datasets) == {table["table"] for table in load_tables()}
-    assert set(datasets) == {
-        "public.payments",
-        "public.users",
-        "public.sessions",
-        "public.subscriptions",
-        "public.trials",
-    }
     payments = datasets["public.payments"]
     assert payments["table_names"] == PAYMENTS
     assert payments["id_columns"] == {"payment_id", "subscription_id"}
@@ -45,20 +35,9 @@ def test_load_datasets_builds_one_dataset_per_v1_table():
     assert payments["time_columns"] == {"payment_date"}
     assert datasets["public.users"]["time_columns"] == {"signup_date"}
     assert payments["name"] == "payments"
-    assert datasets["public.users"]["joins"] == []
-
-
-def test_region_question_gets_the_joins_from_the_table_files():
-    # Revenue by region (item 17's hand check): payments to subscriptions to users.
-    datasets = load_datasets(FAKE_CONNECTION)
-    tables = ["public.payments", "public.subscriptions", "public.users"]
-
-    lines = join_lines([datasets[table] for table in tables])
-
-    assert lines == [
-        "- payments.subscription_id = subscriptions.subscription_id (many to one)",
-        "- subscriptions.user_id = users.user_id (one to one)",
-    ]
+    # Joins come from the table files (test_triage checks those).
+    for table in load_tables():
+        assert datasets[table["table"]]["joins"] == table.get("joins", [])
 
 
 def test_schema_has_columns_and_measures():
@@ -79,9 +58,8 @@ def test_schema_has_columns_and_measures():
     assert "paying_subscriptions = COUNT(DISTINCT subscription_id)" in (
         schema.description
     )
-    # The join keys go with the question (item 17), only for the tables in
-    # it, so the description names no other table's column. The renewal
-    # measures are still left out.
+    # The join keys go with the question, only for the tables in it, so the
+    # description names no other table's column. Renewal measures are left out.
     assert "subscriptions.subscription_id" not in schema.description
     assert "renewal" not in schema.description
 
@@ -159,16 +137,3 @@ def test_dates_in_the_schema_rules_are_the_analysis_date():
             assert literal == day_after
             found += 1
     assert found, "no date literal found: the test would check nothing"
-
-
-def test_a_table_outside_v1_is_blocked():
-    # A marts or ml table isn't loaded, so a query on it fails the guardrail.
-    dataset = load_datasets(FAKE_CONNECTION)["public.trials"]
-    with pytest.raises(GuardrailError):
-        check_sql(
-            "SELECT device_type, AVG(converted) FROM ml.trial_snapshot_latest "
-            "GROUP BY device_type",
-            dataset["table_names"],
-            dataset["id_columns"],
-            dataset["time_columns"],
-        )

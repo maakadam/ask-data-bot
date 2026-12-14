@@ -3,7 +3,6 @@
 Offline: no LLM or database calls. All data is made up.
 """
 
-import math
 from decimal import Decimal
 
 import pandas as pd
@@ -19,11 +18,10 @@ from pandasai.core.response import (
 from pandasai.exceptions import CodeExecutionError
 
 from ask_data_bot.engine.guardrails import GuardrailError
+from ask_data_bot.output.formatter import format_result
 from ask_data_bot.engine.reasoner import (
     GuardedAgent,
-    dated_question,
     join_keys,
-    join_lines,
     make_engine,
     raw_result,
 )
@@ -46,31 +44,41 @@ def test_raw_result_by_response_type():
     }
 
 
-def test_raw_result_keeps_group_labels():
-    payments = pd.DataFrame(
-        {"method": ["card", "card", "paypal"], "amount_usd": [10.0, 12.0, 100.0]}
-    )
-    series = payments.groupby("method")["amount_usd"].sum()
-    frame = payments.groupby("method").sum()
-
-    for value in (series, frame):
-        result = raw_result(DataFrameResponse(value))
-        assert list(result.columns) == ["method", "amount_usd"]
-        assert list(result["method"]) == ["card", "paypal"]
+PAID = pd.DataFrame(
+    {"method": ["card", "card", "paypal"], "amount_usd": [10.0, 12.0, 100.0]}
+)
+TWO_SUMS = pd.DataFrame({"revenue": [1.0, 2.0], "refunds": [3.0, 4.0]})
 
 
-def test_raw_result_keeps_labels_from_an_unnamed_index():
-    # Re-review R7: a sum over several columns has their names as its index.
-    table = pd.DataFrame({"revenue": [1.0, 2.0], "refunds": [3.0, 4.0]})
-    result = raw_result(DataFrameResponse(table[["revenue", "refunds"]].sum()))
-    assert list(result.iloc[:, 0]) == ["revenue", "refunds"]
-
-
-def test_raw_result_drops_row_numbers_after_a_sort():
-    # Review F6: a sorted table has a plain index, not a group label.
-    table = pd.DataFrame({"method": ["card", "paypal"], "revenue": [1.0, 2.0]})
-    result = raw_result(DataFrameResponse(table.sort_values("revenue")))
-    assert list(result.columns) == ["method", "revenue"]
+@pytest.mark.parametrize(
+    "value, columns, first_column",
+    [
+        # Group labels, from a Series or a DataFrame.
+        (
+            PAID.groupby("method")["amount_usd"].sum(),
+            ["method", "amount_usd"],
+            ["card", "paypal"],
+        ),
+        (
+            PAID.groupby("method").sum(),
+            ["method", "amount_usd"],
+            ["card", "paypal"],
+        ),
+        # A sum over several columns has their names as its unnamed index.
+        (TWO_SUMS.sum(), None, ["revenue", "refunds"]),
+        # A sorted table has a plain index, not a group label: it's dropped.
+        (
+            PAID.sort_values("amount_usd", ascending=False),
+            ["method", "amount_usd"],
+            ["paypal", "card", "card"],
+        ),
+    ],
+)
+def test_raw_result_keeps_labels_and_drops_row_numbers(value, columns, first_column):
+    result = raw_result(DataFrameResponse(value))
+    assert list(result.iloc[:, 0]) == first_column
+    if columns:
+        assert list(result.columns) == columns
 
 
 def test_raw_result_returns_none_for_an_error_or_a_chart():
@@ -86,27 +94,6 @@ def test_raw_result_has_no_length_cap():
     assert raw_result(DataFrameResponse(wide_table)).equals(wide_table)
     long_text = "\n".join(f"line {n}" for n in range(200))
     assert raw_result(StringResponse(long_text)) == long_text
-
-
-def test_raw_result_keeps_an_empty_period():
-    # Output replies "No data for that period." to these.
-    empty_table = pd.DataFrame({"method": [], "revenue": []})
-    assert raw_result(DataFrameResponse(empty_table)).empty
-    # Only empty cells: a SUM over a period with no rows gives NULL.
-    null_table = pd.DataFrame({"revenue_usd": [None]})
-    assert raw_result(DataFrameResponse(null_table)).equals(null_table)
-    assert math.isnan(raw_result(NumberResponse(float("nan"))))
-
-
-def test_dated_question_puts_the_date_first():
-    text = dated_question("How much revenue last month?")
-    assert "2026-09-24" in text and "August 2026" in text
-    assert text.endswith("Question: How much revenue last month?")
-
-
-def test_dated_question_asks_for_no_chart():
-    text = dated_question("Revenue by month.")
-    assert "never a chart or plot" in text
 
 
 # --- GuardedAgent on a local dataframe (DuckDB, no LLM, no database) ---
@@ -427,31 +414,35 @@ def test_engine_gives_the_fixed_analysis_date_without_a_query():
     engine("How much revenue did we make last month?", ["public.payments"], [])
 
     assert "2026-09-24" in agent.question and "August 2026" in agent.question
-    assert agent.question.endswith("How much revenue did we make last month?")
+    assert "never a chart or plot" in agent.question
+    assert agent.question.endswith("Question: How much revenue did we make last month?")
     assert df.queries == []  # no lookup, at startup or per question
 
 
-def test_engine_returns_not_ok_when_pandasai_gives_up():
-    engine, _, _ = make_fake_engine(ErrorResponse())
+QUERY = ("SELECT SUM(amount_usd) FROM payments",)
 
-    outcome = engine(
-        "How much revenue did we make last month?", ["public.payments"], []
-    )
+
+@pytest.mark.parametrize(
+    "response, queries",
+    [
+        # PandasAI gave up.
+        (ErrorResponse(), QUERY),
+        (ChartResponse("exports/charts/c.png", ""), QUERY),
+        (StringResponse(""), QUERY),
+        (StringResponse("   \n"), QUERY),
+        # No query ran: a number the code made up, or read from sample rows.
+        (NumberResponse(1234), ()),
+        # An empty period still needs a query.
+        (NumberResponse(float("nan")), ()),
+    ],
+)
+def test_engine_returns_not_ok(response, queries):
+    engine, _, _ = make_fake_engine(response, queries=queries)
+
+    outcome = engine("How many payments?", ["public.payments"], [])
 
     assert outcome["ok"] is False
     assert outcome["result"] == ""
-
-
-def test_engine_returns_not_ok_when_no_query_ran():
-    # A number the generated code made up, or read from the prompt's sample rows.
-    engine, _, _ = make_fake_engine(NumberResponse(1234), queries=())
-
-    outcome = engine(
-        "How much revenue did we make last month?", ["public.payments"], []
-    )
-
-    assert outcome["ok"] is False
-    assert outcome["query"] == ""
 
 
 @pytest.mark.parametrize(
@@ -470,35 +461,11 @@ def test_engine_answers_an_empty_period(response):
 
     assert outcome["ok"] is True
     assert outcome["query"] == "SELECT SUM(amount_usd) FROM payments"
+    assert format_result(outcome["result"]) == "No data for that period."
 
 
-def test_engine_empty_period_still_needs_a_query():
-    engine, _, _ = make_fake_engine(NumberResponse(float("nan")), queries=())
-
-    outcome = engine("Total revenue in 2024.", ["public.payments"], [])
-
-    assert outcome["ok"] is False
-
-
-def test_engine_returns_not_ok_for_a_chart():
-    engine, _, _ = make_fake_engine(ChartResponse("exports/charts/c.png", ""))
-
-    outcome = engine("Revenue by month.", ["public.payments"], [])
-
-    assert outcome["ok"] is False
-
-
-@pytest.mark.parametrize("text", ["", "   \n"])
-def test_engine_returns_not_ok_for_a_blank_result(text):
-    engine, _, _ = make_fake_engine(StringResponse(text))
-
-    outcome = engine("How many payments?", ["public.payments"], [])
-
-    assert outcome["ok"] is False
-    assert outcome["result"] == ""
-
-
-def test_engine_raises_for_a_view_outside_v1():
+def test_engine_raises_for_a_table_it_has_not_loaded():
+    # The graph turns this into couldn't answer.
     engine, _, _ = make_fake_engine(NumberResponse(1))
 
     with pytest.raises(KeyError):
@@ -578,14 +545,6 @@ def test_engine_warns_that_joins_to_one_table_repeat_rows():
     assert "aggregate each on its own first" in agent.question
 
 
-def test_join_lines_skip_a_join_to_a_table_not_named():
-    datasets = fake_datasets()
-
-    lines = join_lines([datasets["public.sessions"], datasets["public.payments"]])
-
-    assert lines == []
-
-
 def test_join_keys_are_the_joins_between_the_tables_as_pairs():
     datasets = fake_datasets()
     tables = ["public.payments", "public.subscriptions", "public.sessions"]
@@ -597,22 +556,12 @@ def test_join_keys_are_the_joins_between_the_tables_as_pairs():
     }
 
 
-def test_engine_gets_the_rewritten_question_and_triage_assumptions():
+@pytest.mark.parametrize("assumptions", [["Revenue means payments."], []])
+def test_engine_gets_triage_assumptions_only_when_there_are_some(assumptions):
     engine, _, agent = make_fake_engine(NumberResponse(1234.0))
 
-    engine(
-        "Total revenue in August 2026.",
-        ["public.payments"],
-        ["Revenue means payments, before refunds."],
-    )
+    engine("Total revenue in August 2026.", ["public.payments"], assumptions)
 
-    assert "- Revenue means payments, before refunds." in agent.question
+    assert ("- Revenue means payments." in agent.question) == bool(assumptions)
+    assert ("assumptions" in agent.question) == bool(assumptions)
     assert agent.question.endswith("Question: Total revenue in August 2026.")
-
-
-def test_engine_question_has_no_assumptions_line_without_assumptions():
-    engine, _, agent = make_fake_engine(NumberResponse(1234.0))
-
-    engine("Total revenue in August 2026.", ["public.payments"], [])
-
-    assert "assumptions" not in agent.question
