@@ -157,13 +157,15 @@ def dated_question(
 def raw_result(response):
     """Return the number, text or table in a PandasAI response.
 
-    ``None`` for an error or a chart. No length cap, and NaN or an empty table
-    pass on: Output handles both.
+    ``None`` for an error, a chart or a blank text (the reply would show
+    nothing). No length cap, and NaN or an empty table pass on: Output replies
+    "No data for that period."
     """
     if isinstance(response, NumberResponse):
         return response.value
     if isinstance(response, StringResponse):
-        return str(response.value)
+        text = str(response.value)
+        return text if text.strip() else None
     if isinstance(response, DataFrameResponse):
         table = response.value
         if isinstance(table, pd.Series):
@@ -194,15 +196,6 @@ def number_name(value, queries: list[str], last_result) -> str | None:
     except (TypeError, ValueError):
         return None
     return str(last_result.columns[0]) if same else None
-
-
-def result_as_text(result) -> str:
-    """Return a plain text copy of a raw result, for the blank check only."""
-    if result is None:
-        return ""
-    if isinstance(result, pd.DataFrame):
-        return result.to_string(index=False)
-    return str(result)
 
 
 def make_engine(datasets: dict[str, EngineDataset], agent_factory=GuardedAgent):
@@ -243,11 +236,6 @@ def make_engine(datasets: dict[str, EngineDataset], agent_factory=GuardedAgent):
         # No query ran: the number didn't come from the database (the
         # generated code made it up).
         if not agent.queries:
-            result = None
-        # A blank result is no answer: the reply would show nothing. A NaN
-        # ("nan") or an empty table (its header) isn't blank: it is an
-        # answer, and Output replies "No data for that period."
-        if result is not None and not result_as_text(result).strip():
             result = None
         return {
             "ok": result is not None,
