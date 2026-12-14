@@ -50,6 +50,11 @@ def test_format_number(value, text):
         (pd.DataFrame({"month": [pd.Timestamp("2026-08-01")]}), "month: 2026-08-01"),
         # A ratio divided by zero: the period has data.
         (float("inf"), "inf"),
+        # A rate comes as a percent in a _pct column, and gets a % sign.
+        (pd.DataFrame({"conversion_pct": [53.317]}), "conversion_pct: 53.317%"),
+        # Never guessed from the value: a fraction stays a fraction.
+        (pd.DataFrame({"conversion_rate": [0.5332]}), "conversion_rate: 0.5332"),
+        (53.317, "53.317"),
     ],
 )
 def test_format_result(result, text):
@@ -63,6 +68,15 @@ def test_format_result_table_has_separators_in_its_cells():
     assert lines[1].split() == ["method", "revenue_usd"]
     assert lines[2].split() == ["card", "90,000.5"]
     assert lines[3].split() == ["paypal"]  # an empty cell stays blank
+
+
+def test_format_result_table_gives_a_pct_column_a_percent_sign():
+    table = pd.DataFrame(
+        {"plan": ["annual", "monthly"], "churn_pct": [0.835, None], "n": [5.0, 6.0]}
+    )
+    lines = format_result(table).splitlines()
+    assert lines[2].split() == ["annual", "0.835%", "5"]
+    assert lines[3].split() == ["monthly", "6"]  # an empty cell stays blank
 
 
 def test_format_result_leaves_a_list_cell_as_it_is():
