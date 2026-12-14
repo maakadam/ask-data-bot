@@ -1,4 +1,4 @@
-"""The Router and the knowledge index, with a fake LLM.
+"""The Router and the v1 table files, with a fake LLM.
 
 Offline: no LLM calls. The questions are the made-up test questions.
 """
@@ -10,10 +10,10 @@ import pytest
 
 from ask_data_bot.graph import answer, make_graph
 from ask_data_bot.triage.index import (
+    TABLES_DIR,
     V1_NOTES,
     describe_tables,
-    load_columns,
-    load_index,
+    load_tables,
 )
 from ask_data_bot.triage.router import (
     REASON_SEVERAL_TABLES,
@@ -27,11 +27,21 @@ from ask_data_bot.triage.router import (
 from ask_data_bot.verified.metrics import METRICS
 from tests.test_graph import CHANNEL, fake_engine, fake_metrics, make_event
 
+def made_up_table(table, summary, measure, column):
+    """Return a made-up table, with one measure and one column."""
+    return {
+        "table": table,
+        "summary": summary,
+        "measures": [{"name": measure, "definition": "COUNT(*)."}],
+        "columns": [{"name": column, "description": "A column."}],
+    }
+
+
 TABLES = [
-    {"table": "public.payments", "description": "Revenue."},
-    {"table": "public.users", "description": "Signups."},
-    {"table": "public.sessions", "description": "Active users."},
-    {"table": "public.trials", "description": "Trial conversion."},
+    made_up_table("public.payments", "Revenue.", "revenue_usd", "amount_usd"),
+    made_up_table("public.users", "Signups.", "signups", "country"),
+    made_up_table("public.sessions", "Active users.", "active_users", "user_id"),
+    made_up_table("public.trials", "Trial conversion.", "converted", "outcome"),
 ]
 KNOWN = {table["table"] for table in TABLES}
 
@@ -90,19 +100,53 @@ def check(**kwargs):
     return check_route(RouterReply(**reply(**kwargs)), KNOWN)
 
 
-# The knowledge index
+# The v1 table files
 
 
-def test_index_has_the_eight_tables_and_not_the_excluded_one():
-    names = {table["table"] for table in load_index()}
-    # Item 16: only the public base tables are v1.
-    assert names == {
+def test_the_v1_tables_are_the_five_public_tables():
+    names = [table["table"] for table in load_tables()]
+    # Item 16: only the public base tables are v1, one file each.
+    assert names == [
         "public.payments",
-        "public.users",
         "public.sessions",
         "public.subscriptions",
         "public.trials",
-    }
+        "public.users",
+    ]
+
+
+def test_every_table_file_has_the_keys_triage_and_the_engine_read():
+    # One file per table is the single source: a missing key would break
+    # Triage or the Engine.
+    paths = sorted(TABLES_DIR.glob("*.yaml"))
+    for path, table in zip(paths, load_tables(), strict=True):
+        schema, name = table["table"].split(".")
+        assert schema == "public", path.name
+        # The file, PandasAI's dataset and the table share one name.
+        assert name == path.stem == table["name"] == table["source"]["table"]
+        assert table["summary"].strip(), path.name
+        assert table["description"].strip(), path.name
+        assert table["rules"].startswith("Rules:"), path.name
+        assert table["measures"], path.name
+        for measure in table["measures"]:
+            assert re.fullmatch(r"[a-z_]+", measure["name"]), measure
+            assert measure["definition"].strip(), measure
+        assert table["columns"], path.name
+
+
+def test_measure_and_column_names_are_unique_in_each_table():
+    for table in load_tables():
+        measures = [measure["name"] for measure in table["measures"]]
+        columns = [column["name"] for column in table["columns"]]
+        assert len(set(measures)) == len(measures), table["table"]
+        assert len(set(columns)) == len(columns), table["table"]
+
+
+def test_load_tables_reads_every_file_in_name_order(tmp_path):
+    (tmp_path / "b.yaml").write_text("table: public.b\n", encoding="utf-8")
+    (tmp_path / "a.yaml").write_text("table: public.a\n", encoding="utf-8")
+    (tmp_path / "README.md").write_text("Not a table.", encoding="utf-8")
+    assert load_tables(tmp_path) == [{"table": "public.a"}, {"table": "public.b"}]
 
 
 def test_describe_tables_lists_every_table():
@@ -110,36 +154,23 @@ def test_describe_tables_lists_every_table():
     lines = text.splitlines()
     assert "- public.payments: Revenue." in lines
     assert "- public.sessions: Active users." in lines
-    # One unindented line per table; the column lines are indented.
+    # One unindented line per table; the measure and column lines are indented.
     assert len([line for line in lines if line.startswith("- ")]) == len(TABLES)
 
 
-def test_describe_tables_lists_the_columns_of_every_table():
-    text = describe_tables([{"table": "public.sessions", "description": "Active."}])
-    assert text.startswith("- public.sessions: Active.\n  Columns:\n")
-    assert "  - activity_type: " in text
+def test_describe_tables_lists_the_measures_then_the_columns():
+    text = describe_tables([TABLES[2]])
+    assert text == (
+        "- public.sessions: Active users.\n"
+        "  Measures: active_users\n"
+        "  Columns:\n"
+        "  - user_id: A column."
+    )
 
 
-def test_every_index_table_has_columns():
-    # Item 16: each index table has a schema file, so Triage sees its columns.
-    for table in load_index():
-        assert load_columns(table["table"]), table["table"]
-
-
-def test_load_columns_reads_name_and_description():
-    columns = dict(load_columns("public.users"))
-    assert "country" in columns
-    assert "region" in columns["country"]
-
-
-def test_load_columns_without_a_schema_file_fails(tmp_path):
-    with pytest.raises(FileNotFoundError):
-        load_columns("public.users", schema_dir=tmp_path)
-
-
-def test_table_names_in_the_examples_and_notes_are_in_the_index():
-    # Catches a table renamed or dropped when the index is re-copied.
-    names = {table["table"] for table in load_index()}
+def test_table_names_in_the_examples_and_notes_are_v1_tables():
+    # Catches a table file renamed or removed.
+    names = {table["table"] for table in load_tables()}
     examples = load_prompt("system.md").split("# Examples")[1]
     used = set(TABLE_NAME.findall(examples))
     for note in V1_NOTES:
@@ -151,8 +182,8 @@ def test_table_names_in_the_examples_and_notes_are_in_the_index():
 # The prompts
 
 
-def test_prompt_lists_every_index_table_in_one_list():
-    prompt = build_prompt(load_index())
+def test_prompt_lists_every_v1_table_in_one_list():
+    prompt = build_prompt(load_tables())
     tables = prompt.split("<tables>")[1].split("</tables>")[0]
     for table in (
         "public.payments",
@@ -169,17 +200,26 @@ def test_prompt_lists_every_index_table_in_one_list():
     assert "ml." not in prompt
 
 
-def test_prompt_has_the_columns_of_every_table():
+def test_prompt_has_the_measures_and_columns_of_every_table():
     # Item 11: the LLM sees each table's columns, so it can see that no table
-    # has, say, a marketing-channel column. Item 16: every table has them.
-    tables = build_prompt(load_index()).split("<tables>")[1].split("</tables>")[0]
-    for view in (table["table"] for table in load_index()):
-        section = tables.split(f"- {view}:")[1].split("\n- ")[0]
-        columns = load_columns(view)
-        assert columns, f"no columns read for {view}"
-        for name, description in columns:
-            assert f"  - {name}: {description}" in section
-    assert "Match by the table and column descriptions" in build_prompt(TABLES)
+    # has, say, a marketing-channel column. Item 16: it sees the measures from
+    # the same file as the Engine, so "active users" matches active_users.
+    tables = build_prompt(load_tables()).split("<tables>")[1].split("</tables>")[0]
+    for table in load_tables():
+        section = tables.split(f"- {table['table']}:")[1].split("\n- public.")[0]
+        names = [measure["name"] for measure in table["measures"]]
+        assert f"  Measures: {', '.join(names)}\n" in section
+        for column in table["columns"]:
+            description = " ".join(column["description"].split())
+            assert f"  - {column['name']}: {description}" in section
+    sessions = tables.split("- public.sessions:")[1]
+    assert "  Measures: sessions, active_users, session_minutes" in sessions
+    # The definitions are for the Engine: Triage sees only the names.
+    assert "COUNT(DISTINCT user_id)" not in tables
+    prompt = build_prompt(TABLES)
+    assert "Match by the table descriptions, measures and columns" in prompt
+    assert "Each table lists its measures and its columns." in prompt
+    assert "no listed measure or column holds" in prompt
 
 
 def test_prompt_never_says_what_v1_answers():
@@ -224,7 +264,7 @@ def test_prompt_rules():
     rules = " ".join(prompt.split("# Rules")[1].split("# Rewriting")[0].split())
     assert "Never return a column name, or a view or table named inside" in rules
     # A count on a loaded table isn't refused for lack of a "signups" column.
-    assert "Counts, sums and averages of a table's rows and columns" in rules
+    assert "counts, sums and averages of a table's rows and columns" in rules
     # Item 16 hand check: two tables that both fit were both listed, and the
     # question refused. The fewest tables, but a split still needs its table.
     assert "List the fewest tables that together hold everything" in rules
@@ -422,7 +462,7 @@ def test_temporary_reason_names_no_table():
 )
 def test_unknown_name_in_an_answer_raises(names, route):
     bad = RouterReply(**reply(tables=names, route=route))
-    known = {table["table"] for table in load_index()}
+    known = {table["table"] for table in load_tables()}
     with pytest.raises(ValueError):
         check_route(bad, known)
 
@@ -609,7 +649,7 @@ def test_code_refusal_hands_on_the_llm_tables_as_given():
     # so the names the LLM gave go on.
     names = ["public.trials", "public.users"]
     llm = FakeLLM(reply(names))
-    decision = make_router(llm, load_index())("Trial conversion by country?")
+    decision = make_router(llm, load_tables())("Trial conversion by country?")
     assert decision["route"] == "refuse"
     assert decision["tables"] == []
     assert decision["reason"] == REASON_SEVERAL_TABLES
@@ -639,7 +679,7 @@ def test_flow_answer_with_the_router():
 
 def test_flow_answers_a_table_that_was_refused_before_item_16():
     llm = FakeLLM(reply(["public.trials"]))
-    router = make_router(llm, load_index())
+    router = make_router(llm, load_tables())
     graph = make_graph(router, fake_engine, fake_metrics, {CHANNEL})
     text = answer(graph, make_event("<@U000BOT> Conversion by device?"))
     assert text.startswith("🔍")
@@ -674,7 +714,7 @@ def test_flow_refusals_with_the_router():
 def test_flow_logs_the_llm_tables_of_a_code_refusal(caplog):
     llm = FakeLLM(reply(["public.trials", "public.users"]))
     graph = make_graph(
-        make_router(llm, load_index()), fake_engine, fake_metrics, {CHANNEL}
+        make_router(llm, load_tables()), fake_engine, fake_metrics, {CHANNEL}
     )
     with caplog.at_level(logging.INFO, logger="ask_data_bot"):
         answer(graph, make_event("<@U000BOT> Trial conversion by country?"))

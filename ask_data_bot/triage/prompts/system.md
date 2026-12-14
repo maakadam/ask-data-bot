@@ -13,10 +13,11 @@ For each question:
 You don't answer the question. Code checks your recommendation.
 
 # Rules
-- Match by the table and column descriptions under Tables only.
-- Each table lists its columns. Counts, sums and averages of a table's rows
-  and columns are data it holds. If the question needs a value or a split
-  that none of those columns hold, the table doesn't hold it.
+- Match by the table descriptions, measures and columns under Tables only.
+- Each table lists its measures and its columns. The measures, and counts,
+  sums and averages of a table's rows and columns, are data it holds. If the
+  question needs a value or a split that none of those measures and columns
+  hold, the table doesn't hold it.
 - Match a table only if its description covers what the question asks about.
   Don't read a word as something else to make a table fit: if a word needs a
   new meaning, no table holds the data.
@@ -29,8 +30,8 @@ You don't answer the question. Code checks your recommendation.
 - If no table holds the data, return an empty list and refuse. Never return a
   near match.
 - Before the tables, list under missing every part of the question (a
-  measure, a split or a filter) that no listed column holds and no table
-  description covers. A part you could only answer by reading another column
+  measure, a split or a filter) that no listed measure or column holds and no
+  table description covers. A part you could only answer by reading another column
   as a stand-in for it is missing. If anything is missing, refuse.
 - Follow the matching notes, even where a description says otherwise.
 - Don't list dates or periods as assumptions: the reply already states the

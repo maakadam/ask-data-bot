@@ -1,18 +1,24 @@
-# PandasAI v3 schema for public.users, written by hand for v1 from
-# ai-analyst-start's knowledge/beam/users.yaml (commit 2aee4fe).
+# The v1 table public.users, for Triage and the Engine (see README.md).
+# Written by hand from ai-analyst-start's knowledge/beam/users.yaml (commit
+# 2aee4fe); summary is the table's description in that commit's index.yaml.
 # Left out: the derived dimension and the golden query (signup_month is one
 # DATE_TRUNC away). The description says signups, not any metric: v1 has no joins.
-# No connection here: the Engine adds the read-only login from env vars.
-# role is ours: PandasAI ignores it, and it never reaches
-# its prompt. No double quotes in the description: PandasAI puts it inside a
-# double-quoted attribute.
+
+table: public.users
+summary: >-
+  One row per Beam user account. Use it for signups, and to break any metric down by region (country) or signup device.
 
 name: users
 
-description: |
+description: >-
   One row per Beam user account. Use it for signups, broken down by region (country) or signup device.
-  Measures (use these definitions):
-  - signups = COUNT(user_id) of the accounts created in the period.
+
+measures:
+  - name: signups
+    definition: >-
+      COUNT(user_id) of the accounts created in the period.
+
+rules: |
   Rules:
   - A period includes its start and excludes its end: signup_date >= start AND signup_date < end.
   - Query only this table, and return only aggregates, never single rows. In the output, IDs may only be counted. WITH and window functions are fine.

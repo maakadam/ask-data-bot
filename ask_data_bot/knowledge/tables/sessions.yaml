@@ -1,20 +1,30 @@
-# PandasAI v3 schema for public.sessions, written by hand for v1 from
-# ai-analyst-start's knowledge/beam/sessions.yaml (commit c2e71f5).
+# The v1 table public.sessions, for Triage and the Engine (see README.md).
+# Written by hand from ai-analyst-start's knowledge/beam/sessions.yaml (commit
+# c2e71f5); summary is the table's description in index.yaml (commit 2aee4fe).
 # Left out: the trial_day dimension and the sessions_by_trial_day golden query
 # (they need public.trials), the joins and the other golden query.
-# No connection here: the Engine adds the read-only login from env vars.
-# role is ours: PandasAI ignores it, and it never reaches
-# its prompt. No double quotes in the description: PandasAI puts it inside a
-# double-quoted attribute.
+
+table: public.sessions
+summary: >-
+  One row per app session (about 4.3 million rows, January 2022 to September 2026). Use it for engagement: active users, session counts, minutes and activity type, including what trial users do in their first days. The table is very large: query it only with aggregates (COUNT, SUM, AVG, COUNT DISTINCT) grouped to a small result, never select rows from it, and filter on session_date to keep scans short. Sessions run to 2026-09-26, two days past the analysis date: cap every query at session_date < analysis_date + 1 day.
 
 name: sessions
 
-description: |
+description: >-
   One row per app session (about 4.3 million rows, January 2022 to September 2026). Use it for engagement: active users, session counts, minutes and activity type.
-  Measures (use these definitions):
-  - sessions = COUNT(session_id) of the sessions in the period.
-  - active_users = COUNT(DISTINCT user_id) of the sessions in the period: users with at least one session. Over one day this is daily active users; over a calendar month it is monthly active users for that month.
-  - session_minutes = SUM(duration_minutes) of the sessions in the period. Average session length is session_minutes / sessions.
+
+measures:
+  - name: sessions
+    definition: >-
+      COUNT(session_id) of the sessions in the period.
+  - name: active_users
+    definition: >-
+      COUNT(DISTINCT user_id) of the sessions in the period: users with at least one session. Over one day this is daily active users; over a calendar month it is monthly active users for that month.
+  - name: session_minutes
+    definition: >-
+      SUM(duration_minutes) of the sessions in the period. Average session length is session_minutes / sessions.
+
+rules: |
   Rules:
   - A period includes its start and excludes its end: session_date >= start AND session_date < end.
   - Sessions run to 2026-09-26, two days past the analysis date: always add session_date < DATE '2026-09-25'.

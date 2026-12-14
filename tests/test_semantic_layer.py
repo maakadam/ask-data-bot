@@ -10,8 +10,8 @@ import pytest
 
 from ask_data_bot.config import ANALYSIS_DATE
 from ask_data_bot.engine.guardrails import GuardrailError, check_sql
-from ask_data_bot.engine.semantic_layer import load_datasets
-from ask_data_bot.triage.index import load_index
+from ask_data_bot.engine.semantic_layer import build_description, load_datasets
+from ask_data_bot.triage.index import load_tables
 
 PAYMENTS = {"payments", "public.payments"}
 
@@ -29,7 +29,7 @@ def test_load_datasets_builds_one_dataset_per_v1_table():
     # Item 16: the five public base tables load; marts and ml tables never.
     datasets = load_datasets(FAKE_CONNECTION)
 
-    assert set(datasets) == {table["table"] for table in load_index()}
+    assert set(datasets) == {table["table"] for table in load_tables()}
     assert set(datasets) == {
         "public.payments",
         "public.users",
@@ -66,6 +66,33 @@ def test_schema_has_columns_measures_and_no_joins():
     # Nothing v1 can't run: no joins, no renewal measures (they need another table).
     assert "JOIN" not in schema.description
     assert "renewal" not in schema.description
+
+
+def test_description_has_every_measure_of_the_table_file():
+    # Triage and the Engine read the measures from one file, so the measure
+    # Triage matches is the one the Engine defines.
+    datasets = load_datasets(FAKE_CONNECTION)
+    for table in load_tables():
+        description = datasets[table["table"]]["df"].schema.description
+        assert description.startswith(table["description"].strip() + "\n")
+        for measure in table["measures"]:
+            definition = " ".join(measure["definition"].split())
+            assert f"\n- {measure['name']} = {definition}\n" in description
+        assert description.endswith(table["rules"])
+
+
+def test_build_description_puts_measures_between_description_and_rules():
+    table = {
+        "description": "One row per made-up thing.",
+        "measures": [{"name": "things", "definition": "COUNT(thing_id)\n of it."}],
+        "rules": "Rules:\n- Only aggregates.\n",
+    }
+    assert build_description(table) == (
+        "One row per made-up thing.\n"
+        "Measures (use these definitions):\n"
+        "- things = COUNT(thing_id) of it.\n"
+        "Rules:\n- Only aggregates.\n"
+    )
 
 
 def test_schema_rules_match_the_guardrail():

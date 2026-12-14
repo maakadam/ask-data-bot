@@ -1,22 +1,35 @@
-# PandasAI v3 schema for public.subscriptions, written by hand for v1 from
-# ai-analyst-start's knowledge/beam/subscriptions.yaml (commit c2e71f5).
+# The v1 table public.subscriptions, for Triage and the Engine (see README.md).
+# Written by hand from ai-analyst-start's knowledge/beam/subscriptions.yaml
+# (commit c2e71f5); summary is the table's description in index.yaml (commit
+# 2aee4fe).
 # Left out: monthly churn from missed renewals (it needs public.payments), the
 # tenure_band dimension (its period start is filled in per query), the join
 # and both golden queries (they need a generated month list or public.users).
-# No connection here: the Engine adds the read-only login from env vars.
-# role is ours: PandasAI ignores it, and it never reaches
-# its prompt. No double quotes in the description: PandasAI puts it inside a
-# double-quoted attribute.
+
+table: public.subscriptions
+summary: >-
+  One row per user's subscription (one per user, so plan switches are not visible). Use it for plans, active subscriptions, churn and churn rate, and tenure bands. Read monthly churn from missed renewals in public.payments (missed_monthly_renewals), annual churn from end_date, never from status.
 
 name: subscriptions
 
-description: |
+description: >-
   One row per user's subscription (one per user, so plan switches are not visible). Use it for plans, active subscriptions, and annual churn.
-  Measures (use these definitions):
-  - paid_subscriptions_at_period_start = COUNT(subscription_id) with plan IN ('monthly', 'annual') AND start_date < period start AND (end_date IS NULL OR end_date >= period start). The denominator of every churn rate.
-  - churned_subscriptions = COUNT(subscription_id) of those paid subscriptions whose end_date falls in the period, up to the analysis date (end_date < DATE '2026-09-25'). Later end dates are scheduled cancellations, still active.
-  - The churn rate is churned_subscriptions / paid_subscriptions_at_period_start. Use it for annual plans; monthly churn is read from missed renewals in public.payments, which this table can't do on its own.
-  - Active subscriptions on a day: start_date <= that day AND (end_date IS NULL OR end_date > that day).
+
+measures:
+  - name: paid_subscriptions_at_period_start
+    definition: >-
+      COUNT(subscription_id) with plan IN ('monthly', 'annual') AND start_date < period start AND (end_date IS NULL OR end_date >= period start). The denominator of every churn rate.
+  - name: churned_subscriptions
+    definition: >-
+      COUNT(subscription_id) of those paid subscriptions whose end_date falls in the period, up to the analysis date (end_date < DATE '2026-09-25'). Later end dates are scheduled cancellations, still active.
+  - name: churn_rate
+    definition: >-
+      churned_subscriptions / paid_subscriptions_at_period_start. Use it for annual plans; monthly churn is read from missed renewals in public.payments, which this table can't do on its own.
+  - name: active_subscriptions
+    definition: >-
+      COUNT(subscription_id) with start_date <= the day AND (end_date IS NULL OR end_date > the day): the subscriptions active on that day.
+
+rules: |
   Rules:
   - Leave out subscriptions with start_date >= DATE '2026-09-25': they haven't started yet.
   - Free plans never end: leave them out of churn and retention.

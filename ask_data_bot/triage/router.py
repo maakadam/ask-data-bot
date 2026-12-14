@@ -1,6 +1,6 @@
 """The Router: Triage's one LLM call, and the code that checks it.
 
-The LLM matches the question to the tables in the knowledge index, says which
+The LLM matches the question to the v1 tables (``load_tables``), says which
 verified metric it asks for (if any), recommends a route (``exploratory``,
 ``verified`` or ``refuse``, with a short reason for a refusal) and rewrites the
 question precisely. Plain code then checks the recommendation
@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from ask_data_bot.config import ANALYSIS_DATE, last_complete_month
 from ask_data_bot.graph import TriageDecision
-from ask_data_bot.triage.index import V1_NOTES, describe_tables, load_index
+from ask_data_bot.triage.index import V1_NOTES, describe_tables, load_tables
 from ask_data_bot.verified.metrics import METRICS
 
 PROMPTS_DIR = Path(__file__).parent / "prompts"
@@ -33,11 +33,11 @@ class RouterReply(BaseModel):
     # First, so the model names what no table holds before it picks tables
     # (item 20: question 5 was answered with a stand-in for its split).
     missing: list[str] = Field(
-        description="The parts of the question that no listed column holds and "
-        "no table description covers, or an empty list."
+        description="The parts of the question that no listed measure or column "
+        "holds and no table description covers, or an empty list."
     )
     # Plain strings, not a list of the known names: the model must be able to
-    # name a table outside the index, so check_route() can catch it.
+    # name a table outside the v1 tables, so check_route() can catch it.
     tables: list[str] = Field(
         description="The tables the question needs, or an empty list."
     )
@@ -99,7 +99,7 @@ def build_prompt(tables: list[dict]) -> str:
     Parameters
     ----------
     tables : list of dict
-        The tables from ``load_index``.
+        The tables from ``load_tables``.
 
     Returns
     -------
@@ -124,7 +124,7 @@ def check_route(reply: RouterReply, known: set[str]) -> tuple[str, list[str], st
     reply : RouterReply
         The LLM's reply.
     known : set of str
-        The v1 table names, from ``load_index``.
+        The v1 table names, from ``load_tables``.
 
     Returns
     -------
@@ -137,7 +137,7 @@ def check_route(reply: RouterReply, known: set[str]) -> tuple[str, list[str], st
     Raises
     ------
     ValueError
-        If an answer names a table outside the knowledge index: a bad LLM
+        If an answer names a table outside the v1 tables: a bad LLM
         reply, which the graph turns into the couldn't-answer reply.
     """
     # A refusal wins whatever tables came with it: the safer side.
@@ -149,7 +149,7 @@ def check_route(reply: RouterReply, known: set[str]) -> tuple[str, list[str], st
         return "refuse", [], reply.reason.strip()
     unknown = [name for name in reply.tables if name not in known]
     if unknown:
-        raise ValueError(f"Router named tables outside the index: {unknown!r}")
+        raise ValueError(f"Router named tables outside the v1 tables: {unknown!r}")
     # Keep the order the LLM gave, without repeats.
     tables = list(dict.fromkeys(reply.tables))
     if not tables:
@@ -195,18 +195,17 @@ def make_router(llm, tables: list[dict] | None = None):
     llm : langchain_core.language_models.BaseChatModel
         The chat model, for example ``ChatOpenAI``. Tests pass a fake.
     tables : list of dict, optional
-        The tables from the knowledge index. Read from the index file if not
-        given.
+        The v1 tables. Read from the table files if not given.
 
     Returns
     -------
     callable
         Takes the question and returns a ``TriageDecision``. It raises if the
-        LLM fails or names a table outside the index; the graph turns that
+        LLM fails or names a table outside the v1 tables; the graph turns that
         into the couldn't-answer reply.
     """
     if tables is None:
-        tables = load_index()
+        tables = load_tables()
     # Both prompts are read once here, so a missing file fails at startup.
     prompt = build_prompt(tables)
     request = load_prompt("request.md")
