@@ -18,7 +18,11 @@ from pandasai.core.response import (
 from pandasai_litellm.litellm import LiteLLM
 
 from ask_data_bot.config import ANALYSIS_DATE, last_complete_month
-from ask_data_bot.engine.guardrails import GuardrailError, check_sql
+from ask_data_bot.engine.guardrails import (
+    GuardrailError,
+    check_sql,
+    without_comments,
+)
 from ask_data_bot.engine.semantic_layer import EngineDataset
 from ask_data_bot.graph import EngineResult
 
@@ -89,14 +93,16 @@ class GuardedAgent(Agent):
             raise
 
     def _execute_sql_query(self, query: str) -> pd.DataFrame:
-        """Check the query against the guardrails, then run it.
+        """Check the query against the guardrails, then run it without comments.
 
         Overrides a private method of pandasai 3.0.0 (pinned), where every
-        ``execute_sql_query`` call from the generated code lands.
+        ``execute_sql_query`` call from the generated code lands. The query
+        kept for the reply is the one that ran.
         """
         check_sql(
             query, self.table_names, self.id_columns, self.time_columns, self.join_keys
         )
+        query = without_comments(query)
         result = super()._execute_sql_query(query)
         self.queries.append(query)
         self.last_result = result

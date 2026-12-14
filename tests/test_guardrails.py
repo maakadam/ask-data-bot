@@ -2,7 +2,11 @@
 
 import pytest
 
-from ask_data_bot.engine.guardrails import GuardrailError, check_sql
+from ask_data_bot.engine.guardrails import (
+    GuardrailError,
+    check_sql,
+    without_comments,
+)
 
 PAYMENTS = {"payments", "public.payments"}
 USERS = {"users", "public.users"}
@@ -284,3 +288,22 @@ def test_check_sql_names_the_broken_rule_for_the_log(sql, views, tag):
     with pytest.raises(GuardrailError) as raised:
         check_sql(sql, *views)
     assert raised.value.rule == tag
+
+
+def test_without_comments_keeps_the_query_and_drops_its_comments():
+    sql = (
+        "-- active paid subscriptions\n"
+        "SELECT COUNT(subscription_id) AS n FROM subscriptions\n"
+        "WHERE plan IN ('monthly', 'annual') -- paid only\n"
+        "  AND (end_date IS NULL OR end_date >= DATE '2026-09-25') /* active */"
+    )
+
+    cleaned = without_comments(sql)
+
+    assert "--" not in cleaned and "/*" not in cleaned
+    assert "paid only" not in cleaned
+    assert " ".join(cleaned.split()) == (
+        "SELECT COUNT(subscription_id) AS n FROM subscriptions WHERE plan IN "
+        "('monthly', 'annual') AND ( end_date IS NULL OR end_date >= "
+        "CAST('2026-09-25' AS DATE) )"
+    )

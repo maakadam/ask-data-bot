@@ -16,8 +16,9 @@ from pandasai.core.response import (
     StringResponse,
 )
 from pandasai.exceptions import CodeExecutionError
+from pandasai.helpers.sql_sanitizer import is_sql_query_safe
 
-from ask_data_bot.engine.guardrails import GuardrailError
+from ask_data_bot.engine.guardrails import GuardrailError, without_comments
 from ask_data_bot.output.formatter import format_result
 from ask_data_bot.engine.reasoner import (
     GuardedAgent,
@@ -177,7 +178,7 @@ def test_guarded_agent_runs_a_join_over_its_tables(local_join_agent):
         "monthly": 22.0,
         "annual": 100.0,
     }
-    assert agent.queries == [sql]
+    assert agent.queries == [without_comments(sql)]
 
 
 def test_guarded_agent_runs_and_records_an_allowed_query(local_agent):
@@ -190,7 +191,7 @@ def test_guarded_agent_runs_and_records_an_allowed_query(local_agent):
         "card": 22.0,
         "paypal": 100.0,
     }
-    assert agent.queries == [sql]
+    assert agent.queries == [without_comments(sql)]
 
 
 def test_guarded_agent_blocks_a_join_on_other_columns(local_join_agent):
@@ -204,6 +205,24 @@ def test_guarded_agent_blocks_a_join_on_other_columns(local_join_agent):
     with pytest.raises(GuardrailError, match="only on the keys"):
         agent._execute_sql_query(sql)
     assert agent.queries == []
+
+
+def test_guarded_agent_runs_a_query_with_comments(local_agent):
+    # PandasAI refuses any query with a comment as malicious: issue #33.
+    agent, name = local_agent
+    sql = (
+        "-- revenue by method\n"
+        f"SELECT method, SUM(amount_usd) AS revenue FROM {name} "
+        "/* all time */ GROUP BY method -- grouped"
+    )
+
+    result = agent._execute_sql_query(sql)
+
+    assert dict(zip(result["method"], result["revenue"])) == {
+        "card": 22.0,
+        "paypal": 100.0,
+    }
+    assert "--" not in agent.queries[0] and "/*" not in agent.queries[0]
 
 
 def test_guarded_agent_runs_the_code(local_agent):
@@ -238,7 +257,7 @@ def test_guarded_agent_keeps_only_the_last_runs_queries(local_agent):
         agent.execute_code(failing)
     agent.execute_code(retry)
 
-    assert agent.queries == [good]
+    assert agent.queries == [without_comments(good)]
 
 
 def test_guarded_agent_counts_tries_and_names_each_error(local_agent):
@@ -612,3 +631,15 @@ def test_engine_logs_its_tries_with_an_answer():
 
     assert outcome["ok"] is True
     assert outcome["log"] == {"tries": 2, "errors": "aggregates"}
+
+
+def test_a_query_without_comments_passes_pandasais_own_check():
+    # Issue #33: pandasai 3.0.0's SQL loader refuses a commented query as
+    # malicious (MaliciousQueryError), on every retry.
+    sql = (
+        "SELECT COUNT(subscription_id) AS n FROM subscriptions "
+        "WHERE plan IN ('monthly', 'annual') -- paid only"
+    )
+
+    assert not is_sql_query_safe(sql, "postgres")
+    assert is_sql_query_safe(without_comments(sql), "postgres")

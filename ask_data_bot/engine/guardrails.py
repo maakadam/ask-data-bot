@@ -211,6 +211,17 @@ def check_joins(query: exp.Select, ctes: dict, join_keys: set) -> None:
                 )
 
 
+def without_comments(sql: str) -> str:
+    """Return a query that passed ``check_sql`` without its SQL comments.
+
+    PandasAI 3.0.0 refuses any query with a comment as malicious: its keyword
+    check matches ``--`` and ``/* */``. The LLM often explains its filters in
+    comments, and a retry doesn't learn why it was refused.
+    """
+    query = sqlglot.parse_one(sql, read="postgres")
+    return query.sql(dialect="postgres", comments=False, pretty=True)
+
+
 def check_sql(
     sql: str,
     table_names: set[str],
