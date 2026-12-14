@@ -1,12 +1,10 @@
 # The v1 table public.users, for Triage and the Engine (see README.md).
 # Written by hand from ai-analyst-start's knowledge/beam/users.yaml (commit
-# 2aee4fe); summary is the table's description in that commit's index.yaml.
+# 2aee4fe).
 # Left out: the derived dimension and the golden query (signup_month is one
 # DATE_TRUNC away). The description says signups, not any metric: v1 has no joins.
 
 table: public.users
-summary: >-
-  One row per Beam user account. Use it for signups, and to break any metric down by region (country) or signup device.
 
 name: users
 

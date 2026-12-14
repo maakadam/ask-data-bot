@@ -1,12 +1,10 @@
 # The v1 table public.trials, for Triage and the Engine (see README.md).
 # Written by hand from ai-analyst-start's knowledge/beam/trials.yaml (commit
-# c2e71f5); summary is the table's description in index.yaml (commit 2aee4fe).
+# c2e71f5).
 # Left out: the join and the golden query (its weekly split is one
 # DATE_TRUNC away).
 
 table: public.trials
-summary: >-
-  One row per 14-day full-access trial. Use it for trials, trial outcomes and trial-to-paid conversion. Trials launched on 2026-08-01, so there is no trial data before then. A trial converts to a paid plan automatically at ends_at unless the user cancels during it. A converted trial starts a monthly or annual subscription on outcome_at; a canceled trial leaves the user on a free plan starting at ends_at.
 
 name: trials
 

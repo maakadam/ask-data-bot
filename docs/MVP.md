@@ -175,7 +175,7 @@ before acceptance, if the user decides to.
   in "couldn't answer", which shows in testing, rather than a wrong table giving a wrong
   number nobody notices.
 - **Triage sees each table's measures and columns.** Each measure's name and definition, and the name
-  and one-line description of each column, next to the table's summary, all from the same table
+  and one-line description of each column, next to the table's description, all from the same table
   file the Engine reads. "Active users" then matches the `active_users` measure. The LLM can then
   see that no table has, for example, a marketing-channel column (Q5), and rewrite
   questions in the tables' own terms. The columns alone didn't stop Q5 being answered

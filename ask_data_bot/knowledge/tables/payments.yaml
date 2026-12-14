@@ -1,12 +1,10 @@
 # The v1 table public.payments, for Triage and the Engine (see README.md).
 # Written by hand from ai-analyst-start's knowledge/beam/payments.yaml (commit
-# 2aee4fe); summary is the table's description in that commit's index.yaml.
+# 2aee4fe).
 # Left out: the renewal and churn measures (they need public.subscriptions),
 # the derived dimensions, the joins and the golden queries.
 
 table: public.payments
-summary: >-
-  One row per payment transaction on a subscription. Use it for revenue, paying subscriptions, prices and payment methods.
 
 name: payments
 

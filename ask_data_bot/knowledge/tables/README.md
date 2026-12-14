@@ -9,13 +9,12 @@ Each file is a PandasAI v3 schema (`name`, `description`, `source`, `columns`)
 with our own keys, which PandasAI ignores:
 
 - `table`: the full name, for example `public.payments`. Triage names it.
-- `summary`: what the table is for. Triage matches questions on it.
 - `measures`: a `name` and a `definition` each. Triage and the Engine both
   see them.
 - `rules`: the query rules and notes for the Engine, as text.
 - `role: id` on a column: an ID, which a query may only count.
 
-Triage shows each table's `table`, `summary`, measures and columns. The
+Triage shows each table's `table`, `description`, measures and columns. The
 Engine builds the description PandasAI shows its LLM from `description`, a
 Measures section and `rules` (`build_description` in
 `ask_data_bot/engine/semantic_layer.py`).
@@ -24,7 +23,9 @@ No connection in the files: the Engine adds the read-only login from env vars.
 No double quotes in `description`, `measures` or `rules`: PandasAI puts the
 description inside a double-quoted attribute.
 
+`description` says only what this one table can answer: Triage and the Engine
+both read it, so it mustn't promise data that needs another table.
+
 Written by hand from ai-analyst-start's `knowledge/beam/` (commits 2aee4fe and
-c2e71f5; each file names its own). The summaries are the table descriptions
-in that project's `index.yaml` at 2aee4fe. That index is no longer copied
+c2e71f5; each file names its own). That project's `index.yaml` is not copied
 here: a second copy of the tables would drift from these files.

@@ -1,7 +1,7 @@
 """The v1 tables: one file per table, read by both Triage and the Engine.
 
 Each file in ``knowledge/tables/`` holds all we know about one table (see its
-README.md): the summary, measures and columns Triage matches on, and the
+README.md): the description, measures and columns Triage matches on, and the
 PandasAI schema the Engine queries with. The files in the folder are the v1
 tables. Read here rather than in engine/semantic_layer.py, which imports this
 module and PandasAI.
@@ -30,7 +30,7 @@ def load_tables(tables_dir: Path = TABLES_DIR) -> list[dict]:
     -------
     list of dict
         One dict per table file, as written, with at least ``table``,
-        ``summary``, ``measures`` and ``columns``.
+        ``description``, ``measures`` and ``columns``.
     """
     tables = []
     for path in sorted(tables_dir.glob("*.yaml")):
@@ -59,13 +59,14 @@ def describe_tables(tables: list[dict]) -> str:
     Returns
     -------
     str
-        Lines of the form ``- schema.table: summary``, each table followed by
+        Lines of the form ``- schema.table: description``, each table followed by
         ``  Measures:``, lines of the form ``  - measure: definition``,
         ``  Columns:`` and lines of the form ``  - column: description``.
     """
     lines = []
     for table in tables:
-        lines.append(f"- {table['table']}: {one_line(table['summary'])}")
+        # The Engine's own description: what this one table can answer.
+        lines.append(f"- {table['table']}: {one_line(table['description'])}")
         lines.append("  Measures:")
         for measure in table["measures"]:
             lines.append(f"  - {measure['name']}: {one_line(measure['definition'])}")

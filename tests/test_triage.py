@@ -28,11 +28,11 @@ from ask_data_bot.triage.router import (
 from ask_data_bot.verified.metrics import METRICS
 from tests.test_graph import CHANNEL, fake_engine, fake_metrics, make_event
 
-def made_up_table(table, summary, measure, column):
+def made_up_table(table, description, measure, column):
     """Return a made-up table, with one measure and one column."""
     return {
         "table": table,
-        "summary": summary,
+        "description": description,
         "measures": [{"name": measure, "definition": "COUNT(*)."}],
         "columns": [{"name": column, "description": "A column."}],
     }
@@ -125,7 +125,6 @@ def test_every_table_file_has_the_keys_triage_and_the_engine_read():
         assert schema == "public", path.name
         # The file, PandasAI's dataset and the table share one name.
         assert name == path.stem == table["name"] == table["source"]["table"]
-        assert table["summary"].strip(), path.name
         assert table["description"].strip(), path.name
         assert table["rules"].startswith("Rules:"), path.name
         assert table["measures"], path.name
@@ -210,6 +209,10 @@ def test_prompt_has_the_measures_and_columns_of_every_table():
     tables = build_prompt(load_tables()).split("<tables>")[1].split("</tables>")[0]
     for table in load_tables():
         section = tables.split(f"- {table['table']}:")[1].split("\n- public.")[0]
+        # The Engine's description, so no table promises another table's data
+        # (item 16 review: the index's descriptions did).
+        description = " ".join(table["description"].split())
+        assert tables.count(f"- {table['table']}: {description}\n") == 1
         measures = section.split("  Measures:\n")[1].split("  Columns:\n")[0]
         for measure in table["measures"]:
             definition = " ".join(measure["definition"].split())
