@@ -743,7 +743,7 @@ def test_engine_question_has_the_general_sql_rules_once():
     )
 
     lines = agent.question.splitlines()
-    rules = lines[lines.index("SQL rules:") + 1 : lines.index("SQL rules:") + 6]
+    rules = lines[lines.index("SQL rules:") + 1 : lines.index("SQL rules:") + 7]
     assert rules == [
         "- A period includes its start and excludes its end: date >= start AND "
         "date < end.",
@@ -754,6 +754,8 @@ def test_engine_question_has_the_general_sql_rules_once():
         "- Never group by a raw timestamp: use DATE_TRUNC('month', date), "
         "date::date or EXTRACT(YEAR FROM date).",
         "- WITH and window functions are fine.",
+        "- Give a rate or share as a percent, 100.0 * part / whole (53.32, not "
+        "0.5332), in a column whose name ends in _pct.",
     ]
     assert agent.question.count("Return only aggregates") == 1
 

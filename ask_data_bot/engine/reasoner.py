@@ -230,6 +230,8 @@ def dated_question(
         "- Never group by a raw timestamp: use DATE_TRUNC('month', date), "
         "date::date or EXTRACT(YEAR FROM date).",
         "- WITH and window functions are fine.",
+        "- Give a rate or share as a percent, 100.0 * part / whole (53.32, not "
+        "0.5332), in a column whose name ends in _pct.",
     ]
     if joins:
         lines.append("Join the tables only on these keys:")
