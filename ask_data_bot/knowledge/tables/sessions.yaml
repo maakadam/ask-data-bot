@@ -4,7 +4,8 @@
 # summary is for Triage: the table's description in index.yaml (commit
 # 2aee4fe), trimmed of anything this table can't answer alone.
 # Left out: the trial_day dimension and the sessions_by_trial_day golden query
-# (they need public.trials) and the other golden query.
+# (they need public.trials; item 17 added the joins only, not these) and the
+# other golden query.
 # joins: from index.yaml's joins list (commit 2aee4fe), the ones from this table.
 
 table: public.sessions

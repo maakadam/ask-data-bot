@@ -68,6 +68,8 @@ One line each: assumptions not covered by the prompt or docs.
 - Item 16: the triage log line shows the LLM's tables (`llm_tables=`) only for a refusal or an unknown-table error, each name kept only if it matches `[a-z_]+.[a-z_]+`, else `?`; an answer's `tables=` already shows the checked names.
 - Item 17: the joins are the four in ai-analyst-start's `index.yaml` (2aee4fe) between public tables; the two ml joins are left out with those tables. Each is written in the file of its `from` table, with the index's kind (`many_to_one`, `one_to_one`).
 - Item 17: the Engine gets the joins as lines ahead of the question ("Join the tables only on these keys:"), in PandasAI's table names, only those whose two tables are both named; one table gets no join line.
-- Item 17: the code doesn't check that the tables Triage named connect through the joins; without a join, the LLM can answer with one query per table, which the guardrail allows.
+- Item 17: the code doesn't check that the tables Triage named connect through the joins; without a join, the question tells the LLM to use one query per table, and the guardrail blocks any join between them.
+- Item 17 review: a join key in `ON` must name its table or alias on both sides (`u.user_id = s.user_id`); a bare `user_id` can't be checked, so the join is blocked and PandasAI retries with the keys in the error.
+- Item 17 review: a GROUP BY key and a selected column are the same when their names match and their tables match or one has none (`u.country` and `country`).
 - Item 17: the measures left out in item 16 because they need a join (missed renewals, `trial_day`, churn by country) stay out: the item adds the joins only.
 - Item 17: users' Engine description says it breaks any metric down by region or signup device through the joins (was: signups only, since v1 had no joins).

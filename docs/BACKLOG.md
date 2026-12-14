@@ -32,7 +32,10 @@ Its number isn't reused.
 - **May touch:** `ask_data_bot/engine/`, `ask_data_bot/triage/` (the temporary rule for
   several tables), `graph.py`, tests. Spelled out in the build: `ask_data_bot/knowledge/tables/`
   (the `joins` key, and the "Query only this table" rule), the Triage prompt (it sees the
-  joins), and docs/MVP.md's Gaps and its C11 and C12 rows.
+  joins), and docs/MVP.md's Gaps and its C11 and C12 rows. Widened in review: the
+  guardrail checks the join keys too (a cross join or a join on other columns gave wrong
+  numbers), so MVP.md's guardrail list gains that rule.
+  Hand check moved to Acceptance (user's choice, 2026-12-14).
 - **Out of scope:** joins not in ai-analyst-start's index.
 - **Done when:**
   - The Engine gets a list of tables and builds one dataframe each; the prompt gives the

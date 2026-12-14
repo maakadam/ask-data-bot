@@ -3,8 +3,9 @@
 # 2aee4fe).
 # summary is for Triage: the table's description in index.yaml (commit
 # 2aee4fe), trimmed of anything this table can't answer alone.
-# Left out: the renewal and churn measures (they need public.subscriptions),
-# the derived dimensions and the golden queries.
+# Left out: the renewal and churn measures (they need public.subscriptions;
+# item 17 added the joins only, not these), the derived dimensions and the
+# golden queries.
 # joins: from index.yaml's joins list (commit 2aee4fe), the ones from this table.
 
 table: public.payments

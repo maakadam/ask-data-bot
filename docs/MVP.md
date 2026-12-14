@@ -203,7 +203,8 @@ before acceptance, if the user decides to.
   - An answer only if at least one checked query ran: a number the generated code made up
     has no query behind it.
 - **The SQL guardrail, simple.** Every query PandasAI writes must be:
-  - one SELECT, on the tables Triage named only;
+  - one SELECT, on the tables Triage named only, joined only on the keys in their table
+    files (item 17 review);
   - aggregates only: every output column is an aggregate or a GROUP BY key, and `*` only
     in `COUNT(*)`;
   - IDs only counted in the output; in `JOIN … ON` and `WHERE` they may be used freely;

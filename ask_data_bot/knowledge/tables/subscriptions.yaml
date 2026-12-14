@@ -5,7 +5,8 @@
 # 2aee4fe), trimmed of anything this table can't answer alone.
 # Left out: monthly churn from missed renewals (it needs public.payments), the
 # tenure_band dimension (its period start is filled in per query) and both
-# golden queries (they need a generated month list or public.users).
+# golden queries (they need a generated month list or public.users). Item 17
+# added the joins only, not these.
 # joins: from index.yaml's joins list (commit 2aee4fe), the ones from this table.
 
 table: public.subscriptions
