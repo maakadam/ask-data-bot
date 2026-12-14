@@ -53,6 +53,8 @@ gives the decision and why; its backlog item (docs/BACKLOG.md) leads to the PR w
   Considered and dropped: hosting the bot (a server holding all its secrets; out of scope for v1).
 - **Bolt acks the mention before the handler runs.** A slow answer never makes Slack resend the event.
 - **A failed Slack post is logged, not raised; an unexpected graph error after "Working on it…" still posts the couldn't-answer reply.** The thread never stops at "Working on it…".
+- **Every reply is edited into the "Working on it…" message, and is a new post if there is none or the edit fails (item 19, issue #38).** One message per question, so the thread holds the answer and its query only. Trade-off: an edit sends no notification; the "Working on it…" post already did.
+- **Replies go out in Slack section blocks, built from the same text (`output/blocks.py`), with the text as the notification fallback.** A section holds at most 3,000 characters and an answer up to 8,000, so the text is cut at line ends, and a code block cut in two is closed in each part. The wording stays in `formatter.py`.
 
 ## Triage
 - **v1 answers only from the five `public` base tables: payments, users, sessions, subscriptions and trials (item 16, the user's choice).** The marts and ml tables are outside the assignment's scope and overlapped with these: in the hand check, question 3 went to a marts table, and question 4 to `public.trials` and an ml table together. Nothing the test questions or the verified metrics use is lost.
@@ -107,7 +109,7 @@ gives the decision and why; its backlog item (docs/BACKLOG.md) leads to the PR w
 - **The Engine uses `gpt-4.1-mini` at temperature 0 through LiteLLM, the same as Triage.** Switch to a larger model if the test questions show wrong queries.
 
 ## Verified lane (Metrics)
-- **Three stored metrics, each one fixed SQL query (`verified/metrics.py`, item 13): `total_users`, `total_revenue` and `revenue_last_month`.** Checked by hand: 31,165 users, $2,076,028 and $97,036 (test question 1). No LLM and no guardrail: only the metric ID reaches them, never the question. The result is labelled ✅, with the stored query as the second message.
+- **Three stored metrics, each one fixed SQL query (`verified/metrics.py`, item 13): `total_users`, `total_revenue` and `revenue_last_month`.** Checked by hand: 31,165 users, $2,076,028 and $97,036 (test question 1). No LLM and no guardrail: only the metric ID reaches them, never the question. The result is labelled ✅, with the stored query below the answer.
 - **The dates are written into the SQL, and a test ties them to `ANALYSIS_DATE`.** The query checked by hand is the text in the code.
   Considered and dropped: filling the dates in from `config.py` at startup.
 - **The stored queries run on the Engine's connection (`execute_sql_query` on the metric's dataset, passed in from `main.py`).** One read-only login, and the tests use a fake database.
@@ -120,4 +122,6 @@ gives the decision and why; its backlog item (docs/BACKLOG.md) leads to the PR w
   Considered and dropped: reading the name from the SQL alias (parsing the query for one label).
 - **A rate shows as a percent: the Engine gives it ×100 in a column whose name ends in `_pct`, and Output adds `%` to such a column only (item 23, issue #34).** A fraction (0.5332) is easy to misread, and the eval counted every rate as a fail. Output can't tell a rate from any other number below 1, so the column name says it. One general SQL rule in the Engine's question, and the rate measures are named `trial_conversion_rate_pct` and `churn_rate_pct`, since the LLM names the column after the measure. Replaces "Percentages are out" in docs/MVP.md.
   Considered and dropped: multiplying every number below 1 by 100 in Output (an average of 0.4 sessions would become 40%).
-- **The query is a second message in the thread, posted only if the answer post went through.** The answer stays short, and a query with no answer above it would make no sense.
+- **The query follows the answer in the thread as an SQL snippet (`files_upload_v2`, `snippet_type="sql"`), only if the answer went out (item 19).** The answer stays short, Slack shows the snippet folded and highlighted, and a query with no answer above it would make no sense. If the upload fails (the app needs the `files:write` scope), the query is a text message, as before.
+  Replaces: the query as a text message, always.
+  Considered and dropped: a "Show query" button (Interactivity on, and a store of queries by question ID lost on every restart).

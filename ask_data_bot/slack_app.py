@@ -10,9 +10,14 @@ from slack_bolt import App
 from slack_sdk.errors import SlackApiError
 
 from ask_data_bot.log import log_step
+from ask_data_bot.output.blocks import to_blocks
 from ask_data_bot.output.formatter import WORKING_ON_IT, format_couldnt_answer
 
 logger = logging.getLogger("ask_data_bot")
+
+# The query's snippet in the thread: Slack shows the title above it.
+QUERY_FILENAME = "query.sql"
+QUERY_TITLE = "Query"
 
 
 def parse_allowlist(value: str | None) -> set[str]:
@@ -22,30 +27,123 @@ def parse_allowlist(value: str | None) -> set[str]:
     return {item.strip() for item in value.split(",") if item.strip()}
 
 
+def slack_error(error: Exception) -> str:
+    """Name a failed Slack call: Slack's own error code if it gave one, else the type."""
+    # Slack's error code (for example not_in_channel) says more than the type.
+    if isinstance(error, SlackApiError) and isinstance(error.response.data, dict):
+        return error.response.data.get("error", type(error).__name__)
+    return type(error).__name__
+
+
 def post_in_thread(
-    client, question_id: str, channel: str, thread_ts: str, text: str, kind: str
-) -> bool:
-    """Post in the thread and log it; return whether Slack took it. Never raises."""
+    client,
+    question_id: str,
+    channel: str,
+    thread_ts: str,
+    text: str,
+    kind: str,
+    blocks: list[dict] | None = None,
+) -> str | None:
+    """Post in the thread and log it; return the message's ``ts``, ``None`` if it failed.
+
+    Never raises.
+    """
     try:
-        client.chat_postMessage(channel=channel, thread_ts=thread_ts, text=text)
+        response = client.chat_postMessage(
+            channel=channel, thread_ts=thread_ts, text=text, blocks=blocks
+        )
     except Exception as error:  # Network errors too: posting must not stop the run.
-        reason = type(error).__name__
-        # Slack's own error code (for example not_in_channel) says more, if present.
-        if isinstance(error, SlackApiError) and isinstance(error.response.data, dict):
-            reason = error.response.data.get("error", reason)
-        log_step(question_id, "slack", "post_failed", kind=kind, error=reason)
-        return False
+        log_step(
+            question_id, "slack", "post_failed", kind=kind, error=slack_error(error)
+        )
+        return None
     log_step(question_id, "slack", "posted", kind=kind)
-    return True
+    return response.get("ts", "")
+
+
+def send_reply(
+    client,
+    question_id: str,
+    channel: str,
+    thread_ts: str,
+    working_ts: str | None,
+    text: str,
+) -> bool:
+    """Edit "Working on it…" into the reply, or post it; return whether Slack took it.
+
+    The reply goes out in section blocks, with ``text`` as the fallback Slack
+    shows in notifications. Without a "Working on it…" message, or if the
+    edit fails, the reply is a new post, and if that fails too, a post of the
+    text alone, so the thread never stops at "Working on it…". Never raises.
+    """
+    blocks = to_blocks(text)
+    if working_ts:
+        try:
+            client.chat_update(channel=channel, ts=working_ts, text=text, blocks=blocks)
+        except Exception as error:  # Fall back to a new post.
+            log_step(
+                question_id,
+                "slack",
+                "update_failed",
+                kind="reply",
+                error=slack_error(error),
+            )
+        else:
+            log_step(question_id, "slack", "updated", kind="reply")
+            return True
+    posted = post_in_thread(
+        client, question_id, channel, thread_ts, text, "reply", blocks
+    )
+    if posted is None:
+        # Slack may have refused the blocks themselves: try the text alone.
+        posted = post_in_thread(client, question_id, channel, thread_ts, text, "reply")
+    return posted is not None
+
+
+def send_query(
+    client,
+    question_id: str,
+    channel: str,
+    thread_ts: str,
+    query: str,
+    query_reply: str,
+) -> None:
+    """Upload the query to the thread as an SQL snippet; never raises.
+
+    Slack shows a snippet folded and highlighted. If the upload fails (for
+    example, the app lacks the ``files:write`` scope), ``query_reply``, the
+    query as a text message, is posted instead.
+    """
+    try:
+        client.files_upload_v2(
+            channel=channel,
+            thread_ts=thread_ts,
+            content=query,
+            filename=QUERY_FILENAME,
+            title=QUERY_TITLE,
+            snippet_type="sql",
+        )
+    except Exception as error:  # Fall back to the text message.
+        log_step(
+            question_id,
+            "slack",
+            "upload_failed",
+            kind="query",
+            error=slack_error(error),
+        )
+        post_in_thread(client, question_id, channel, thread_ts, query_reply, "query")
+        return
+    log_step(question_id, "slack", "uploaded", kind="query")
 
 
 def handle_mention(graph, event: dict, client) -> None:
     """Run one mention through the graph and post the replies in its thread.
 
     The graph is streamed one step at a time, so "working on it…" is posted
-    only after Intake lets the question through. Outside the allowed channels
-    the graph's reply is ``None`` and nothing is posted. An answer's query
-    follows as a second message, only if the answer was posted.
+    only after Intake lets the question through, and later edited into the
+    reply. Outside the allowed channels the graph's reply is ``None`` and
+    nothing is posted. An answer's query follows as an SQL snippet, only if
+    the answer went out.
 
     Parameters
     ----------
@@ -57,7 +155,9 @@ def handle_mention(graph, event: dict, client) -> None:
         The Slack client Bolt passes to the handler.
     """
     intake = {}
+    working_ts = None
     reply = None
+    query = ""
     query_reply = None
     try:
         for update in graph.stream({"event": event}, stream_mode="updates"):
@@ -66,7 +166,7 @@ def handle_mention(graph, event: dict, client) -> None:
                 if step == "intake":
                     intake = values
                     if not values.get("blocked_reason"):
-                        post_in_thread(
+                        working_ts = post_in_thread(
                             client,
                             intake["question_id"],
                             intake["channel_id"],
@@ -76,6 +176,8 @@ def handle_mention(graph, event: dict, client) -> None:
                         )
                 if "reply" in values:
                     reply = values["reply"]
+                if "query" in values:
+                    query = values["query"]
                 if "query_reply" in values:
                     query_reply = values["query_reply"]
     except Exception as error:  # The graph has its own safety nets; this is the last.
@@ -86,23 +188,24 @@ def handle_mention(graph, event: dict, client) -> None:
         reply = format_couldnt_answer(intake["question_id"])
         query_reply = None
     if reply:
-        posted = post_in_thread(
+        sent = send_reply(
             client,
             intake["question_id"],
             intake["channel_id"],
             intake["thread_ts"],
+            working_ts,
             reply,
-            "reply",
         )
         # The query alone, under no answer, would make no sense.
-        if posted and query_reply:
-            post_in_thread(
+        # Output sets query_reply only for an answer with a query.
+        if sent and query_reply:
+            send_query(
                 client,
                 intake["question_id"],
                 intake["channel_id"],
                 intake["thread_ts"],
+                query.strip(),
                 query_reply,
-                "query",
             )
     else:
         # Say so in the log, so a deliberate silence doesn't look like a hang.

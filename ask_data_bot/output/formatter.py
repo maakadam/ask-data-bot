@@ -202,7 +202,7 @@ def format_answer(
 
     Top to bottom: the label line, "I read this as: …", the result, "Based
     on:", the assumptions if any, the footer (docs/MVP.md, Output). The query
-    is a second message, from ``format_query``.
+    follows in the thread as an SQL snippet (``slack_app.send_query``).
 
     Parameters
     ----------
@@ -245,7 +245,10 @@ def format_answer(
 
 
 def format_query(query: str) -> str | None:
-    """Return the second message, the query in a code block (``None``: no query)."""
+    """Return the query as a text message, in a code block (``None``: no query).
+
+    Posted only if the SQL snippet upload fails.
+    """
     # Backticks in the query could close the code block early.
     query = escape_slack(query.replace("`", "")).strip()
     if not query:

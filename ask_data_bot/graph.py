@@ -245,7 +245,7 @@ def make_graph(
         return update
 
     def output_node(state: BotState) -> dict:
-        """Fill the answer template, and the query as a second message."""
+        """Fill the answer template, and the query's text message (the fallback)."""
         if state.get("engine_ok"):
             reply = format_answer(
                 state["label"],
@@ -291,8 +291,8 @@ def make_graph(
 def answer(graph, event: dict) -> str | None:
     """Run one Slack mention through the graph and return the first reply.
 
-    ``None`` means post nothing. The query (second message) stays in the
-    state as ``query_reply``.
+    ``None`` means post nothing. The query stays in the state, raw as
+    ``query`` and as a text message in ``query_reply``.
     """
     state = graph.invoke({"event": event})
     return state.get("reply")

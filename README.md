@@ -17,8 +17,8 @@ while it is running**. Test in the time agreed with the owner.
 2. Mention the bot with your question, for example
    `@ask-data-bot How much revenue did we make last month?`
    (use the bot's name as it shows in the channel).
-3. The bot replies in the thread: "Working on it…", then the answer, then a second message
-   with the SQL query it ran.
+3. The bot replies in the thread: "Working on it…", which turns into the answer, then the SQL
+   query it ran, as a snippet you can open.
 
 What a reply can look like:
 
@@ -41,8 +41,9 @@ database, an OpenAI API key and a Slack app.
 
 1. Install: `poetry install`
 2. Slack app: turn on Socket Mode and create an app-level token with `connections:write`.
-   Give the bot the scopes `app_mentions:read` and `chat:write`, subscribe to the
-   `app_mention` bot event, install the app to the workspace, and invite it to the test
+   Give the bot the scopes `app_mentions:read`, `chat:write` and `files:write` (for the
+   query snippet), subscribe to the `app_mention` bot event, install the app to the
+   workspace, and invite it to the test
    channel.
 3. Copy `.env.example` to `.env` and fill it in: the read-only database login, the OpenAI key,
    the Slack tokens and the test channel's ID (`SLACK_ALLOWED_CHANNELS`). Secrets stay in

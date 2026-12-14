@@ -56,7 +56,9 @@ One line each: assumptions not covered by the prompt or docs. Decisions with the
 ## Output
 - The label in the lane result is the emoji alone (`"🔍"` or `"✅"`); Output maps it to the label line.
 - "I read this as:" is followed by the rewrite on the same line; a blank line separates it from the result, as before "Based on:".
-- "Based on" lists the tables the lane returned, each in code format. The query message shows the SQL with PandasAI's table names (`payments`); several queries are joined with `;`. It is "*Query:*" on its own line, then a code block, logged as `kind=query`, and skipped when the query is empty.
+- "Based on" lists the tables the lane returned, each in code format. The query message shows the SQL with PandasAI's table names (`payments`); several queries are joined with `;`. It is an SQL snippet named `query.sql`, titled "Query", logged as `kind=query decision=uploaded`; if the upload fails, a text message ("*Query:*" on its own line, then a code block). Skipped when the query is empty.
+- A table cut between two section blocks shows its header in the first part only.
+- A failed edit, post or snippet upload falls back on any error, a timeout included, so a call that reached Slack before timing out can show the reply or the query twice. Rare, and better than a thread that stops at "Working on it…".
 - The analysis date is in the footer of answers only, not of the couldn't-answer reply, which has no data to date.
 - Numbers: zero never shows as `-0`. A rate gets `%` only in a column whose name ends in `_pct`; the LLM is trusted to multiply by 100 and name it so. A rate without it shows as a fraction, and a bare number (worked out in Python) never gets `%`.
 - Table cells: booleans and text as they are, a date with no time without it (2026-08-01), a list as it is, an empty cell (NaN or None) blank, and every number with thousands separators, a year in a number column too (2,026).

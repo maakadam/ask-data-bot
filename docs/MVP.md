@@ -99,14 +99,6 @@ to break the bot.
   from the result table, posted with the table.
 - Changing any data.
 
-## Stretch goal
-
-Not needed for v1, and never holds up acceptance; added only if the user decides to.
-
-- **Block Kit replies:** the answer laid out in Slack blocks, with a "Show query" button
-  (Interactivity on in the Slack app) in place of the second message. Long tables need
-  splitting: a section block holds at most 3,000 characters.
-
 ## Stages
 
 ### Intake
@@ -225,8 +217,12 @@ Not needed for v1, and never holds up acceptance; added only if the user decides
   5. The assumptions, if any.
   6. A short footer: "Data up to 2026-09-24 · Question ID: …".
 
-  The query follows as a second message in the same thread ("Query:" and the SQL in a
-  code block).
+  The query follows in the same thread as an SQL snippet. If the upload fails, it is a
+  text message instead ("Query:" and the SQL in a code block).
+- **Slack layout:** every reply replaces "Working on it…" when there is one (a new post if
+  the edit fails) and goes out in Slack section blocks of at most 3,000 characters; a code
+  block split across two is closed in each. Was the stretch goal (item 19), with a "Show
+  query" button the user dropped for the snippet.
 - **Numbers:** thousands separators everywhere, table cells included; a single number keeps
   its label from the query (`revenue_usd: 97,036`); a small number isn't rounded to 0.
   A rate is a percent: the Engine gives it ×100 in a column whose name ends in `_pct`, and
@@ -238,6 +234,6 @@ Not needed for v1, and never holds up acceptance; added only if the user decides
   - A table longer than 100 rows is cut at 100 with "showing 100 of N rows".
   - Couldn't answer: "I couldn't answer this. Try rephrasing, or ask the analytics team."
 - **Unchanged from the full design:** the blocked replies, "Working on it…", escaping text
-  for Slack, plain Slack text.
+  for Slack.
 - **Out:** the runtime assumptions list (PROJECT_CONTEXT, Key inputs and outputs). The
   assumptions show in each reply; the eval traces after v1 track which keep coming back.
