@@ -1,0 +1,46 @@
+# PandasAI v3 schema for marts.user_activity_metrics, written by hand for v1
+# from ai-analyst-start's knowledge/beam/user_activity_metrics.yaml (commit c2e71f5).
+# Left out: the derived dimension and the golden query (activity_month is one
+# DATE_TRUNC away).
+# date is a date column; PandasAI has no date type, so it is datetime here,
+# and the guardrail's rule on raw timestamps covers it.
+# No connection here: the Engine adds the read-only login from env vars.
+# No double quotes in the description: PandasAI puts it inside a
+# double-quoted attribute.
+
+name: user_activity_metrics
+
+description: |
+  One row per day from 2024-01-01 to 2026-09-24 with daily, weekly and monthly active users, built from public.sessions. Use it for active-user trends and stickiness (dau / mau). It can't be broken down by plan, region or trial.
+  Measures (use these definitions):
+  - avg_dau = AVG(dau) of the days in the period: average daily active users.
+  - avg_stickiness = AVG(dau::numeric / mau) of the days in the period.
+  - period_end_mau = mau on the last day of the period: the rolling 30-day active base then. Never sum or average mau across days.
+  Rules:
+  - A period includes its start and excludes its end: date >= start AND date < end.
+  - Query only this table, and return only aggregates, never single rows. WITH and window functions are fine.
+  - Never group by date itself: group by date::date, DATE_TRUNC('month', date) or EXTRACT(MONTH FROM date).
+  Notes:
+  - mau is a rolling 30 days, not the calendar month. For active users in a calendar month, public.sessions counts them exactly.
+  - wau and mau are too low in January 2024 (counts start on 2024-01-01).
+
+source:
+  type: postgres
+  # The bare name: PandasAI 3.0.0 quotes marts.user_activity_metrics as one
+  # identifier, which Postgres can't find. The search_path the Engine sets
+  # (main.py) finds it in marts.
+  table: user_activity_metrics
+
+columns:
+  - name: date
+    type: datetime
+    description: The day the counts end on. One row per day, no gaps.
+  - name: dau
+    type: integer
+    description: Distinct users with at least one session on the date.
+  - name: wau
+    type: integer
+    description: Distinct users with a session in the 7 days ending on the date.
+  - name: mau
+    type: integer
+    description: Distinct users with a session in the 30 days ending on the date, a rolling window, not the calendar month.

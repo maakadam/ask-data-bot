@@ -1,0 +1,55 @@
+# PandasAI v3 schema for public.subscriptions, written by hand for v1 from
+# ai-analyst-start's knowledge/beam/subscriptions.yaml (commit c2e71f5).
+# Left out: monthly churn from missed renewals (it needs public.payments), the
+# tenure_band dimension (its period start is filled in per query), the join
+# and both golden queries (they need a generated month list or public.users).
+# No connection here: the Engine adds the read-only login from env vars.
+# role is ours: PandasAI ignores it, and it never reaches
+# its prompt. No double quotes in the description: PandasAI puts it inside a
+# double-quoted attribute.
+
+name: subscriptions
+
+description: |
+  One row per user's subscription (one per user, so plan switches are not visible). Use it for plans, active subscriptions, and annual churn.
+  Measures (use these definitions):
+  - paid_subscriptions_at_period_start = COUNT(subscription_id) with plan IN ('monthly', 'annual') AND start_date < period start AND (end_date IS NULL OR end_date >= period start). The denominator of every churn rate.
+  - churned_subscriptions = COUNT(subscription_id) of those paid subscriptions whose end_date falls in the period, up to the analysis date (end_date < DATE '2026-09-25'). Later end dates are scheduled cancellations, still active.
+  - The churn rate is churned_subscriptions / paid_subscriptions_at_period_start. Use it for annual plans; monthly churn is read from missed renewals in public.payments, which this table can't do on its own.
+  - Active subscriptions on a day: start_date <= that day AND (end_date IS NULL OR end_date > that day).
+  Rules:
+  - Leave out subscriptions with start_date after 2026-09-24: they haven't started yet.
+  - Free plans never end: leave them out of churn and retention.
+  - Never read churn or active counts from status.
+  - Query only this table, and return only aggregates, never single rows. In the output, IDs may only be counted. WITH and window functions are fine.
+  - Never group by start_date or end_date itself: group by DATE_TRUNC('month', start_date), start_date::date or EXTRACT(YEAR FROM start_date).
+  Notes:
+  - Bulk start days are blocks, not organic signups; say so when one enters a comparison: 2025-09-17 (1,385 paid), 2026-07-30 (403 paid) and 2026-09-25 (582 paid, after the analysis date).
+
+source:
+  type: postgres
+  # The bare name: PandasAI 3.0.0 quotes public.subscriptions as one
+  # identifier, which Postgres can't find. The search_path finds it in public.
+  table: subscriptions
+
+columns:
+  - name: subscription_id
+    type: integer
+    description: Unique identifier for the subscription.
+    role: id
+  - name: user_id
+    type: integer
+    description: The user who holds the subscription.
+    role: id
+  - name: plan
+    type: string
+    description: The subscription plan. One of free, monthly or annual.
+  - name: start_date
+    type: datetime
+    description: Date and time when the subscription started. A start after 2026-09-24 hasn't happened yet.
+  - name: end_date
+    type: datetime
+    description: When the subscription ended or is scheduled to end. Empty means active. A date after 2026-09-24 is a scheduled cancellation, still active. Don't time monthly churn by it.
+  - name: status
+    type: string
+    description: A label, one of active, expired or canceled. Its meaning changed over time, so never count churn or active subscriptions from it.
