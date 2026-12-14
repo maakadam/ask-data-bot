@@ -21,25 +21,6 @@ as given, so 6 and 7 keep theirs. Item 8 (PandasAI in a Docker sandbox) left v1 
 docs/MVP.md: running without it is an accepted risk (MVP, Engine), and it is the later fix.
 Its number isn't reused.
 
-## 19. Block Kit replies (issue #38)
-
-- **Branch:** `feature/block-kit`
-- **Goal:** one message per question: "Working on it…" is edited into the reply, laid out in
-  Slack blocks, and the query follows in the thread as an SQL snippet in place of the text
-  message. Was the stretch goal in docs/MVP.md, with a "Show query" button; the user chose the
-  snippet (2026-12-14): no button, no query store, no Interactivity.
-- **May touch:** `ask_data_bot/output/`, `slack_app.py`, tests, docs; the Slack app's
-  `files:write` scope (by hand).
-- **Out of scope:** charts, follow-ups, any change to the graph or the lanes.
-- **Done when:**
-  - Every reply edits "Working on it…" when there is one, and falls back to a new post if the
-    edit fails or there was none.
-  - Replies go out in section blocks, none over 3,000 characters; a code block split across
-    two stays closed in each.
-  - An answer's query is an SQL snippet in the thread; if the upload fails, the text message
-    as before.
-  - Offline tests with a fake Slack client; the smoke test still passes.
-
 ## For the evals (after v1)
 
 Found in Acceptance, left for the eval set (user's choice, 2026-12-14):
@@ -80,3 +61,4 @@ this file. Before the backlog: graph skeleton with real Intake and Output (PR #4
 - **21. Make the repo lean (PRs #28–#31):** shorter docstrings, fewer backstops, merged tests and shorter docs, with the same v1 behaviour.
 - **22. Eval set (PRs #32, #37, #39):** the course's eval kit with 15 own questions; questions needing `public.subscriptions` now answer (issue #33, general fixes); 12/20 → 15/20 before the churn wording fix.
 - **23. Rates as a percentage (PR #40):** a rate comes as a percent in a `_pct` column, and Output adds `%` there.
+- **19. Block Kit replies (PR #41):** "Working on it…" is edited into the reply, in section blocks, and the query follows as an SQL snippet.
