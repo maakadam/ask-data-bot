@@ -18,6 +18,7 @@ from pandasai.core.response import (
 from pandasai.exceptions import CodeExecutionError
 
 from ask_data_bot.engine.guardrails import GuardrailError
+from ask_data_bot.output.formatter import format_result
 from ask_data_bot.engine.reasoner import (
     GuardedAgent,
     join_keys,
@@ -50,21 +51,34 @@ TWO_SUMS = pd.DataFrame({"revenue": [1.0, 2.0], "refunds": [3.0, 4.0]})
 
 
 @pytest.mark.parametrize(
-    "value, first_column",
+    "value, columns, first_column",
     [
         # Group labels, from a Series or a DataFrame.
-        (PAID.groupby("method")["amount_usd"].sum(), ["card", "paypal"]),
-        (PAID.groupby("method").sum(), ["card", "paypal"]),
+        (
+            PAID.groupby("method")["amount_usd"].sum(),
+            ["method", "amount_usd"],
+            ["card", "paypal"],
+        ),
+        (
+            PAID.groupby("method").sum(),
+            ["method", "amount_usd"],
+            ["card", "paypal"],
+        ),
         # A sum over several columns has their names as its unnamed index.
-        (TWO_SUMS.sum(), ["revenue", "refunds"]),
+        (TWO_SUMS.sum(), None, ["revenue", "refunds"]),
         # A sorted table has a plain index, not a group label: it's dropped.
-        (PAID.sort_values("amount_usd"), ["card", "card", "paypal"]),
+        (
+            PAID.sort_values("amount_usd", ascending=False),
+            ["method", "amount_usd"],
+            ["paypal", "card", "card"],
+        ),
     ],
 )
-def test_raw_result_keeps_labels_and_drops_row_numbers(value, first_column):
+def test_raw_result_keeps_labels_and_drops_row_numbers(value, columns, first_column):
     result = raw_result(DataFrameResponse(value))
     assert list(result.iloc[:, 0]) == first_column
-    assert len(result.columns) == 2
+    if columns:
+        assert list(result.columns) == columns
 
 
 def test_raw_result_returns_none_for_an_error_or_a_chart():
@@ -447,6 +461,15 @@ def test_engine_answers_an_empty_period(response):
 
     assert outcome["ok"] is True
     assert outcome["query"] == "SELECT SUM(amount_usd) FROM payments"
+    assert format_result(outcome["result"]) == "No data for that period."
+
+
+def test_engine_raises_for_a_table_it_has_not_loaded():
+    # The graph turns this into couldn't answer.
+    engine, _, _ = make_fake_engine(NumberResponse(1))
+
+    with pytest.raises(KeyError):
+        engine("How many tickets?", ["public.tickets"], [])
 
 
 def test_engine_one_table_gets_no_joins():

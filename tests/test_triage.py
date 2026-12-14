@@ -412,6 +412,18 @@ def test_missing_comes_first_in_the_reply():
     assert list(RouterReply.model_fields)[0] == "missing"
 
 
+def test_llm_route_outside_the_three_fails():
+    # The graph trusts the route, so the reply schema is its only check.
+    with pytest.raises(ValueError):
+        RouterReply(**reply(tables=["public.payments"], route="maybe"))
+
+
+def test_missing_prompt_file_fails_at_startup(monkeypatch, tmp_path):
+    monkeypatch.setattr("ask_data_bot.triage.router.PROMPTS_DIR", tmp_path)
+    with pytest.raises(FileNotFoundError):
+        make_router(FakeLLM(reply()), TABLES)
+
+
 @pytest.mark.parametrize(
     "names",
     [

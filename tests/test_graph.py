@@ -60,8 +60,6 @@ def fake_triage(question):
             "reason": "",
             "metric": "total_users",
         }
-    if "channel" in question:
-        return refusal("there is no marketing channel data, only signup region.")
     return refusal()
 
 
@@ -350,6 +348,12 @@ def test_lane_tables_replace_triage_tables():
 def test_blocked_message_gets_a_hint(text, reply):
     """A mention with no question, or a very long one, is blocked with a hint."""
     assert answer(build(), make_event(text)).startswith(reply)
+
+
+def test_anyone_in_the_channel_may_ask():
+    """There is no per-user allowlist: any user in the channel gets an answer."""
+    event = make_event(f"<@{BOT}> how much revenue last month?", user="U000OTHER")
+    assert answer(build(), event).startswith("🔍")
 
 
 def test_other_channel_gets_no_reply():

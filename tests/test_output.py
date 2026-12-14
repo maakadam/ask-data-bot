@@ -65,6 +65,11 @@ def test_format_result_table_has_separators_in_its_cells():
     assert lines[3].split() == ["paypal"]  # an empty cell stays blank
 
 
+def test_format_result_leaves_a_list_cell_as_it_is():
+    table = pd.DataFrame({"method": ["card", "paypal"], "ids": [[1, 2], [3]]})
+    assert "[1, 2]" in format_result(table)
+
+
 def test_format_result_table_of_100_rows_is_not_cut():
     table = pd.DataFrame({"day": range(100), "signups": range(100)})
     text = format_result(table)
